@@ -1,10 +1,10 @@
-/* STanly – application state, commands, undo/redo, persistence and keyboard shortcuts. */
+/* STAnly – application state, commands, undo/redo, persistence and keyboard shortcuts. */
 (function (root) {
   'use strict';
   const SQ = root.SQ;
   const M = SQ.model, UI = SQ.ui;
   const STORE = 'stanly.project.v1';
-  const OLD_STORE = 'sqanly.project.v1'; // before the rename to STanly
+  const OLD_STORE = 'sqanly.project.v1'; // before the rename to STAnly
   const $ = (s) => document.querySelector(s);
 
   const App = {

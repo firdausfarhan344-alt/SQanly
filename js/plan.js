@@ -1,4 +1,4 @@
-/* STanly – 2D floor plan view: grids, members, drawing tools, snapping and selection. */
+/* STAnly – 2D floor plan view: grids, members, drawing tools, snapping and selection. */
 (function (root) {
   'use strict';
   const SQ = (root.SQ = root.SQ || {});

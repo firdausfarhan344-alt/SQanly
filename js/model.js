@@ -1,4 +1,4 @@
-/* STanly – project data model, geometry helpers and editing operations.
+/* STAnly – project data model, geometry helpers and editing operations.
  * Units: plan coordinates in mm, floor levels in m, loads in kN, kN/m, kN/m².
  * Plan axes: x to the right, y downwards (grid 1 at the top, like a drawing sheet).
  */

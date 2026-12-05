@@ -1,6 +1,6 @@
-# STanly – Structural Analysis & RC Design
+# STAnly – Structural Analysis & RC Design
 
-STanly is a browser-based tool for modelling, analysing and designing reinforced concrete buildings.
+STAnly is a browser-based tool for modelling, analysing and designing reinforced concrete buildings.
 It follows the familiar grid-and-floor workflow of desktop RC design packages: set up grid lines, then draw beams from one grid intersection to the next. Add columns and slabs, press **Analyse & Design**, and read back the reinforcement.
 
 No install and no build step: open `index.html` in Chrome, Edge or Firefox.
@@ -53,7 +53,7 @@ Use the mouse wheel to zoom. Pan with middle-drag, right-drag or `Space`+drag. R
 index.html          app shell
 css/app.css         styles
 js/formula.js       safe formula parser and the editable formula catalogue
-assets/             STanly logo and icons (icon.ico for Windows)
+assets/             STAnly logo and icons (icon.ico for Windows)
 js/model.js         data model, geometry, grid references, editing operations
 js/analysis.js      load distribution, continuous-beam FEM, pattern loading, column take-down
 js/design.js        BS 8110 / EC2 beam, column and slab design

@@ -1,4 +1,4 @@
-/* STanly – menus, toolbar, project explorer, object viewer (property grid) and dialogs. */
+/* STAnly – menus, toolbar, project explorer, object viewer (property grid) and dialogs. */
 (function (root) {
   'use strict';
   const SQ = (root.SQ = root.SQ || {});
@@ -56,7 +56,7 @@
       ['Design Result', [
         ['Results tables', () => app.setView('results')], ['Beam detail (selected beam)', () => app.detailSelected()], ['Calculation report', () => app.openReport()],
       ]],
-      ['Help', [['Quick guide', () => helpDialog()], ['About STanly', () => aboutDialog()]]],
+      ['Help', [['Quick guide', () => helpDialog()], ['About STAnly', () => aboutDialog()]]],
     ];
     const bar = $('#menubar');
     bar.innerHTML = '';
@@ -592,7 +592,7 @@
   }
 
   function aboutDialog() {
-    modal('About STanly', `<div class="help"><p><b>STanly</b> – a lightweight reinforced concrete building analysis and design tool that runs in your browser.</p>
+    modal('About STAnly', `<div class="help"><p><b>STAnly</b> – a lightweight reinforced concrete building analysis and design tool that runs in your browser.</p>
       <p>Grid-based floor modelling, slab load distribution, continuous beam analysis with pattern loading, column load take-down, and member design to BS 8110 or Eurocode 2.</p>
       <p style="color:#e7a33e">Results are for preliminary design and learning. All output must be checked by a qualified structural engineer.</p></div>`, [['Close', null, true]]);
   }

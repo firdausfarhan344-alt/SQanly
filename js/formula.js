@@ -1,4 +1,4 @@
-/* STanly – user-editable design formulas.
+/* STAnly – user-editable design formulas.
  * A small, safe expression language (no eval): numbers, variables, + - * / ^, parentheses and
  * functions min max sqrt cbrt pow abs exp ln log10 floor ceil round, constant pi.
  * Each formula in the catalogue has a default per design code; a project can override any of them

@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Builds a portable Windows x64 build of STanly: dist/STanly-win-x64.zip
-# (unzip and run STanly.exe – no install needed). Needs curl, unzip, zip.
+# Builds a portable Windows x64 build of STAnly: dist/STAnly-win-x64.zip
+# (unzip and run STAnly.exe – no install needed). Needs curl, unzip, zip.
 set -euo pipefail
 ELECTRON_VERSION="${ELECTRON_VERSION:-33.2.1}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DIST="$ROOT/dist"
 CACHE="$DIST/.cache"
-OUT="$DIST/STanly-win-x64"
+OUT="$DIST/STAnly-win-x64"
 ZIP="electron-v${ELECTRON_VERSION}-win32-x64.zip"
 
 mkdir -p "$CACHE"
@@ -15,31 +15,31 @@ if [ ! -f "$CACHE/$ZIP" ]; then
 fi
 rm -rf "$OUT" && mkdir -p "$OUT"
 unzip -q "$CACHE/$ZIP" -d "$OUT"
-mv "$OUT/electron.exe" "$OUT/STanly.exe"
+mv "$OUT/electron.exe" "$OUT/STAnly.exe"
 rm -f "$OUT/resources/default_app.asar"
 
 APP="$OUT/resources/app"
 mkdir -p "$APP"
 cp -r "$ROOT/index.html" "$ROOT/css" "$ROOT/js" "$ROOT/electron" "$ROOT/assets" "$APP/"
-cp "$ROOT/assets/icon.ico" "$OUT/STanly.ico"
+cp "$ROOT/assets/icon.ico" "$OUT/STAnly.ico"
 cat > "$APP/package.json" <<JSON
-{ "name": "stanly", "productName": "STanly", "version": "$(node -p "require('$ROOT/package.json').version")", "main": "electron/main.js" }
+{ "name": "stanly", "productName": "STAnly", "version": "$(node -p "require('$ROOT/package.json').version")", "main": "electron/main.js" }
 JSON
 
 cat > "$OUT/README.txt" <<TXT
-STanly – Structural Analysis & RC Design (portable Windows build)
+STAnly – Structural Analysis & RC Design (portable Windows build)
 
 1. Unzip this whole folder anywhere (e.g. Desktop).
-2. Double-click STanly.exe.
+2. Double-click STAnly.exe.
    If Windows SmartScreen says "Windows protected your PC", click
    "More info" -> "Run anyway" (the app is not code-signed).
 3. Optional: double-click "Create desktop shortcut.cmd" for a desktop
-   icon with the STanly logo.
+   icon with the STAnly logo.
 Your project autosaves; use File -> Save as file to keep a copy.
 TXT
 
-# Desktop shortcut with the STanly logo (uses built-in Windows PowerShell); CRLF line endings
+# Desktop shortcut with the STAnly logo (uses built-in Windows PowerShell); CRLF line endings
 sed 's/$/\r/' "$ROOT/scripts/create-shortcut.cmd" > "$OUT/Create desktop shortcut.cmd"
 
-(cd "$DIST" && rm -f STanly-win-x64.zip && zip -qr -9 STanly-win-x64.zip STanly-win-x64)
-ls -lh "$DIST/STanly-win-x64.zip"
+(cd "$DIST" && rm -f STAnly-win-x64.zip && zip -qr -9 STAnly-win-x64.zip STAnly-win-x64)
+ls -lh "$DIST/STAnly-win-x64.zip"

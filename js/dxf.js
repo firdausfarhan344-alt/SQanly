@@ -1,4 +1,4 @@
-/* STanly – export floor plans and schedules to AutoCAD DXF (R12 / AC1009, units mm).
+/* STAnly – export floor plans and schedules to AutoCAD DXF (R12 / AC1009, units mm).
  * R12 is the most widely readable DXF flavour: AutoCAD, BricsCAD, ZWCAD, LibreCAD, DraftSight...
  * Model y runs downwards on screen; DXF y runs upwards, so y is negated.
  */
