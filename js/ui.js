@@ -488,12 +488,13 @@
           <a class="link" id="dxf-all">select all floors</a></div>
         <label>Design annotations</label><label><input type="checkbox" id="dxf-design" ${hasRes ? 'checked' : 'disabled'}> Reinforcement text on beams and slabs</label>
         <label>Schedules</label><label><input type="checkbox" id="dxf-sched" ${hasRes ? 'checked' : 'disabled'}> Beam, column and slab schedules under each plan</label>
+        <label>Beam details</label><label><input type="checkbox" id="dxf-det" ${hasRes ? 'checked' : 'disabled'}> Elevations with sections A-A, B-B… for every beam</label>
       </div>
       ${hasRes ? (app.stale ? '<p class="pill warn">Design results are out of date – press F5 first for current reinforcement.</p>' : '') : '<p style="color:#e7a33e">Run Analyse &amp; Design (F5) first to include reinforcement and schedules.</p>'}`;
     const m = modal('Export to AutoCAD (DXF)', body, [['Cancel', null], ['Export DXF', (el) => {
       const floors = [...el.querySelectorAll('.dxf-floor:checked')].map((i) => i.value);
       if (!floors.length) { toast('Choose at least one floor'); return false; }
-      const txt = SQ.dxf.exportDXF(p, an, { floors, design: hasRes && $('#dxf-design', el).checked, schedule: hasRes && $('#dxf-sched', el).checked });
+      const txt = SQ.dxf.exportDXF(p, an, { floors, design: hasRes && $('#dxf-design', el).checked, schedule: hasRes && $('#dxf-sched', el).checked, details: hasRes && $('#dxf-det', el).checked });
       const fname = `${p.name.replace(/[^\w-]+/g, '_') || 'project'}${floors.length === 1 ? '_' + M.floorById(p, floors[0]).beamPrefix : ''}.dxf`;
       app.download(fname, txt, 'application/dxf');
       toast(`Exported ${fname}`);

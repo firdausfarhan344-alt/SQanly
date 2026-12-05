@@ -21,6 +21,11 @@
     ['SQ-DESIGN', 6, 'CONTINUOUS'],
     ['SQ-SCHEDULE', 7, 'CONTINUOUS'],
     ['SQ-TITLE', 1, 'CONTINUOUS'],
+    ['SQ-DETAIL', 7, 'CONTINUOUS'],
+    ['SQ-REBAR', 1, 'CONTINUOUS'],
+    ['SQ-LINK', 3, 'CONTINUOUS'],
+    ['SQ-SECTION-MARK', 2, 'CONTINUOUS'],
+    ['SQ-DETAIL-TEXT', 7, 'CONTINUOUS'],
   ];
 
   const ascii = (s) => String(s).replace(/×/g, 'x').replace(/[–—]/g, '-').replace(/[^\x20-\x7e]/g, '?');
@@ -207,8 +212,10 @@
     w.text('SQ-TITLE', X((bx1 + bx2) / 2), titleY - 650, 250, `${floor.name}, level ${(+floor.level).toFixed(2)} m  -  ${project.name}`, 0, 'center', 'middle');
     let bottom = titleY - 1300;
     if (opts.schedule && design) bottom = drawSchedules(w, project, floor, an, X(bx1 - BUBX), bottom - 400);
-    // schedules hang under the plan from its left edge; reserve their width too
-    return { width: Math.max(bx2 - bx1 + 2 * BUBX + 2 * R, opts.schedule && design ? 13200 : 0), bottom };
+    let detW = 0;
+    if (opts.details && design) { const d = drawBeamDetails(w, project, floor, an, X(bx1 - BUBX), bottom - 1000); bottom = d.y; detW = d.width; }
+    // schedules and details hang under the plan from its left edge; reserve their width too
+    return { width: Math.max(bx2 - bx1 + 2 * BUBX + 2 * R, opts.schedule && design ? 13200 : 0, detW), bottom };
   }
 
   // ------------------------------------------------------------------ schedules
@@ -252,10 +259,135 @@
     return y;
   }
 
+  // ------------------------------------------------------------------ beam details
+  /** Elevation (true size, "1:50") with section cut marks, then sections enlarged x2.5 ("1:20"). */
+  function drawBeamDetails(w, project, floor, an, x0, y0) {
+    const st = project.settings, D = an.design;
+    const SF = 2.5; // sections drawn 2.5x elevation size (1:20 against 1:50)
+    let y = y0, maxW = 0;
+    w.text('SQ-TITLE', x0, y, 450, `BEAM DETAILS - ${floor.name} (${floor.beamPrefix})`, 0, 'left', 'bottom');
+    y -= 1200;
+    const beams = M.onFloor(project.beams, floor.id).sort((a, b) => a.mark - b.mark);
+    for (const b of beams) {
+      const res = an.beams[b.id], des = D.beams[b.id];
+      if (!res || res.error || !des) continue;
+      const L = res.L * 1000, h = +b.h;
+      const top = y, bot = y - h;
+      const X = (m) => x0 + m * 1000; // metres along beam -> drawing x
+      w.text('SQ-DETAIL-TEXT', x0, top + 1100, 300, `${M.label(project, b)} (${b.b}x${b.h})   ${M.gridRef(project, b.p1)} - ${M.gridRef(project, b.p2)}   ELEVATION 1:50`, 0, 'left', 'bottom');
+      // beam outline
+      w.poly('SQ-DETAIL', [{ x: x0, y: top }, { x: x0 + L, y: top }, { x: x0 + L, y: bot }, { x: x0, y: bot }]);
+      // supports
+      for (const sp of res.supportInfo) {
+        const sx = X(sp.s / 1000);
+        if (sp.kind === 'column') {
+          const c = M.findMember(project, sp.ref);
+          const cw = c ? (Math.abs(b.p2.x - b.p1.x) >= Math.abs(b.p2.y - b.p1.y) ? c.b : c.h) : 200;
+          w.poly('SQ-DETAIL', [{ x: sx - cw / 2, y: bot }, { x: sx + cw / 2, y: bot }, { x: sx + cw / 2, y: bot - 600 }, { x: sx - cw / 2, y: bot - 600 }], false);
+          w.text('SQ-DETAIL-TEXT', sx, bot - 750, 160, c ? M.label(project, c) : 'COL', 0, 'center', 'top');
+        } else {
+          w.poly('SQ-DETAIL', [{ x: sx, y: bot }, { x: sx - 150, y: bot - 260 }, { x: sx + 150, y: bot - 260 }]);
+          const o = M.findMember(project, sp.ref);
+          w.text('SQ-DETAIL-TEXT', sx, bot - 750, 140, `on ${o ? M.label(project, o) : 'beam'}`, 0, 'center', 'top');
+        }
+      }
+      const cTop = top - st.cover - st.linkDia, cBot = bot + st.cover + st.linkDia;
+      des.spans.forEach((sp, i) => {
+        const r = res.regions[i];
+        const a = X(r.x0), c = X(r.x1), len = c - a;
+        const tdy = (sp.topL.bars.dia || 12) / 2, bdy = (sp.bot.bars.dia || 12) / 2;
+        // top bars over supports (0.3L each side), hanger bars full length, bottom bars through span
+        if (r.type === 'cantilever') w.line('SQ-REBAR', a + 50, cTop - tdy, c - 50, cTop - tdy);
+        else {
+          w.line('SQ-REBAR', a + 50, cTop - tdy, a + 0.3 * len, cTop - tdy);
+          w.line('SQ-REBAR', c - 0.3 * len, cTop - tdy, c - 50, cTop - tdy);
+          w.line('SQ-REBAR', a + 0.25 * len, cTop - tdy - 40, c - 0.25 * len, cTop - tdy - 40);
+        }
+        w.line('SQ-REBAR', a + 50, cBot + bdy, c - 50, cBot + bdy);
+        // links
+        const sv = sp.links && sp.links.sv ? sp.links.sv : 300;
+        const n = Math.max(1, Math.floor((len - 100) / sv));
+        const startX = a + (len - n * sv) / 2;
+        for (let k = 0; k <= n; k++) w.line('SQ-LINK', startX + k * sv, cTop, startX + k * sv, cBot);
+        // labels
+        w.text('SQ-DETAIL-TEXT', a + 80, top + 120, 150, sp.topL.bars.text, 0, 'left', 'bottom');
+        w.text('SQ-DETAIL-TEXT', c - 80, top + 120, 150, sp.topR.bars.text, 0, 'right', 'bottom');
+        w.text('SQ-DETAIL-TEXT', (a + c) / 2, bot - 180, 150, `${sp.bot.bars.text}  ${sp.links.text}`, 0, 'center', 'top');
+        // span dimension
+        const dy = bot - 1150;
+        w.line('SQ-DIM', a, dy, c, dy);
+        w.line('SQ-DIM', a - 100, dy - 100, a + 100, dy + 100);
+        w.line('SQ-DIM', c - 100, dy - 100, c + 100, dy + 100);
+        w.text('SQ-DIM', (a + c) / 2, dy + 60, 160, `${Math.round(len)}`, 0, 'center', 'bottom');
+      });
+      // section cut marks
+      const secs = SQ.design.beamSections(project, b, des, res);
+      for (const c of secs) {
+        const sx = Math.min(x0 + L - 60, Math.max(x0 + 60, X(c.x)));
+        w.line('SQ-SECTION-MARK', sx, top + 650, sx, top + 300);
+        w.line('SQ-SECTION-MARK', sx, top + 650, sx + 200, top + 650);
+        w.line('SQ-SECTION-MARK', sx, bot - 1400, sx, bot - 1750);
+        w.line('SQ-SECTION-MARK', sx, bot - 1750, sx + 200, bot - 1750);
+        w.text('SQ-SECTION-MARK', sx + 260, top + 650, 220, c.mark, 0, 'left', 'middle');
+        w.text('SQ-SECTION-MARK', sx + 260, bot - 1750, 220, c.mark, 0, 'left', 'middle');
+      }
+      // sections row
+      let sxp = x0 + 1200;
+      const secTop = bot - 2500;
+      let rowH = 0;
+      for (const c of secs) {
+        const W = c.b * SF, H = c.h * SF;
+        const ox = sxp, oy = secTop - 600; // top-left of concrete
+        w.text('SQ-DETAIL-TEXT', ox + W / 2, secTop, 260, `SECTION ${c.mark}-${c.mark}`, 0, 'center', 'bottom');
+        w.line('SQ-DETAIL-TEXT', ox + W / 2 - 900, secTop - 80, ox + W / 2 + 900, secTop - 80);
+        w.text('SQ-DETAIL-TEXT', ox + W / 2, secTop - 200, 140, `1:20  ${c.where}`, 0, 'center', 'top');
+        w.poly('SQ-DETAIL', [{ x: ox, y: oy }, { x: ox + W, y: oy }, { x: ox + W, y: oy - H }, { x: ox, y: oy - H }]);
+        const cv = st.cover * SF, ld = st.linkDia * SF;
+        w.poly('SQ-LINK', [{ x: ox + cv, y: oy - cv }, { x: ox + W - cv, y: oy - cv }, { x: ox + W - cv, y: oy - H + cv }, { x: ox + cv, y: oy - H + cv }]);
+        w.poly('SQ-LINK', [{ x: ox + cv + ld, y: oy - cv - ld }, { x: ox + W - cv - ld, y: oy - cv - ld }, { x: ox + W - cv - ld, y: oy - H + cv + ld }, { x: ox + cv + ld, y: oy - H + cv + ld }]);
+        const bars = (set, layers, fromTop) => {
+          if (!set || !set.n) return;
+          const r = (set.dia / 2) * SF, gapV = Math.max(set.dia, 25) * SF;
+          layers.forEach((n, li) => {
+            const inner = W - 2 * (cv + ld) - 2 * r;
+            const yy = fromTop ? oy - cv - ld - r - li * (2 * r + gapV) : oy - H + cv + ld + r + li * (2 * r + gapV);
+            for (let i = 0; i < n; i++) {
+              const xx = n === 1 ? ox + W / 2 : ox + cv + ld + r + (inner * i) / (n - 1);
+              w.circle('SQ-REBAR', xx, yy, r);
+              w.circle('SQ-REBAR', xx, yy, r * 0.45);
+            }
+          });
+        };
+        bars(c.top, c.topLayers, true);
+        bars(c.bot, c.botLayers, false);
+        // dims + labels
+        const dyy = oy - H - 250;
+        w.line('SQ-DIM', ox, dyy, ox + W, dyy);
+        w.line('SQ-DIM', ox, dyy - 100, ox, dyy + 100); w.line('SQ-DIM', ox + W, dyy - 100, ox + W, dyy + 100);
+        w.text('SQ-DIM', ox + W / 2, dyy - 80, 150, String(c.b), 0, 'center', 'top');
+        const dxx = ox - 250;
+        w.line('SQ-DIM', dxx, oy, dxx, oy - H);
+        w.line('SQ-DIM', dxx - 100, oy, dxx + 100, oy); w.line('SQ-DIM', dxx - 100, oy - H, dxx + 100, oy - H);
+        w.text('SQ-DIM', dxx - 80, oy - H / 2, 150, String(c.h), 90, 'center', 'bottom');
+        const lx = ox + W + 250;
+        w.line('SQ-DETAIL-TEXT', ox + W - cv - 100, oy - cv - 150, lx - 50, oy - 150);
+        w.text('SQ-DETAIL-TEXT', lx, oy - 150, 150, `${c.top ? c.top.text : ''}${c.top && c.top.hanger ? ' (HANGER)' : ''}`, 0, 'left', 'middle');
+        w.text('SQ-DETAIL-TEXT', lx, oy - H / 2, 150, c.links ? c.links.text : '', 0, 'left', 'middle');
+        w.line('SQ-DETAIL-TEXT', ox + W - cv - 100, oy - H + cv + 150, lx - 50, oy - H + 150);
+        w.text('SQ-DETAIL-TEXT', lx, oy - H + 150, 150, c.bot ? c.bot.text : '', 0, 'left', 'middle');
+        sxp += W + 2600;
+        rowH = Math.max(rowH, H + 1200);
+      }
+      maxW = Math.max(maxW, L, sxp - x0);
+      y = secTop - 600 - rowH - 1800;
+    }
+    return { y, width: maxW };
+  }
+
   /**
    * @param {object} project
    * @param {object|null} analysis  design results (pass null to omit)
-   * @param {{floors?: string[], design?: boolean, schedule?: boolean}} opts
+   * @param {{floors?: string[], design?: boolean, schedule?: boolean, details?: boolean}} opts
    * @returns {string} DXF file content
    */
   function exportDXF(project, analysis, opts = {}) {
@@ -264,7 +396,7 @@
     const floors = M.floorsSorted(project).filter((f) => ids.includes(f.id));
     let ox = 0;
     for (const f of floors) {
-      const r = drawFloor(w, project, f, analysis, { design: opts.design !== false, schedule: opts.schedule !== false }, ox, 0);
+      const r = drawFloor(w, project, f, analysis, { design: opts.design !== false, schedule: opts.schedule !== false, details: opts.details !== false }, ox, 0);
       ox += r.width + 8000;
     }
     return w.build();

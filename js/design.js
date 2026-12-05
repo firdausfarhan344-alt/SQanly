@@ -273,6 +273,64 @@
   }
 
   /** Design every member using an analysis result; attaches .design maps to it. */
+  // ------------------------------------------------------------ detailing: section cuts
+  /** Split n bars into layers that fit the web (same rule as selectBars). */
+  function barLayers(n, dia, b, st) {
+    const gap = Math.max(dia, st.aggSize + 5);
+    const clear = b - 2 * (st.cover + st.linkDia);
+    const per = Math.max(2, Math.floor((clear + gap) / (dia + gap)));
+    const layers = [];
+    let left = n;
+    while (left > 0) { const k = Math.min(per, left); layers.push(k); left -= k; }
+    return layers;
+  }
+
+  const letter = (i) => (i < 26 ? String.fromCharCode(65 + i) : String.fromCharCode(65 + Math.floor(i / 26) - 1) + String.fromCharCode(65 + (i % 26)));
+
+  /**
+   * Section cuts along a designed beam, as on a detailing drawing:
+   * one at every support and one at every mid-span, lettered A, B, C...
+   * Support sections take the heavier of the top/bottom steel of the two spans meeting there
+   * and the closer link spacing; mid-span sections show the bottom steel and two hanger bars on top.
+   */
+  function beamSections(project, beam, des, res) {
+    const st = project.settings;
+    const sup = res.supports;
+    const isSup = (x) => sup.some((s) => Math.abs(s - x) < 1e-6);
+    const heavier = (a, b) => (!a ? b : !b ? a : b.area > a.area ? b : a);
+    const closer = (a, b) => (!a ? b : !b ? a : (b.sv || 1e9) < (a.sv || 1e9) ? b : a);
+    const L = M.beamLength(beam);
+    const ref = (x) => M.gridRef(project, SQ.analysis.pointAlong(beam, Math.min(L, Math.max(0, x * 1000))));
+    const out = [];
+    res.regions.forEach((r, i) => {
+      const s = des.spans[i], next = des.spans[i + 1];
+      if (i === 0 && isSup(r.x0)) out.push({ x: r.x0, kind: 'support', where: `support ${ref(r.x0)}`, top: s.topL.bars, bot: s.bot.bars, links: s.shearL.links });
+      let top;
+      if (r.type === 'cantilever') top = heavier(s.topL.bars, s.topR.bars);
+      else {
+        const mk = (s.topL.bars.text.match(/[A-Z]/) || ['T'])[0];
+        const dia = Math.min(12, s.topL.bars.dia || 12, s.topR.bars.dia || 12);
+        top = { n: 2, dia, area: 2 * area(dia), layers: 1, text: `2${mk}${dia}`, hanger: true };
+      }
+      out.push({ x: (r.x0 + r.x1) / 2, kind: r.type === 'cantilever' ? 'cantilever' : 'midspan', where: `mid-span ${s.index}`, top, bot: s.bot.bars, links: s.links });
+      if (isSup(r.x1)) {
+        out.push({
+          x: r.x1, kind: 'support', where: `support ${ref(r.x1)}`,
+          top: heavier(s.topR.bars, next && next.topL.bars),
+          bot: heavier(s.bot.bars, next && next.bot.bars),
+          links: closer(s.shearR.links, next && next.shearL.links),
+        });
+      }
+    });
+    out.forEach((c, i) => {
+      c.mark = letter(i);
+      c.b = +beam.b; c.h = +beam.h;
+      c.topLayers = c.top && c.top.n ? barLayers(c.top.n, c.top.dia, c.b, st) : [];
+      c.botLayers = c.bot && c.bot.n ? barLayers(c.bot.n, c.bot.dia, c.b, st) : [];
+    });
+    return out;
+  }
+
   function designAll(project, an) {
     an.design = { beams: {}, columns: {}, slabs: {} };
     for (const b of project.beams) {
@@ -300,6 +358,6 @@
     return designAll(project, SQ.analysis.analyseProject(project));
   }
 
-  SQ.design = { BARS, area, materials, flexure, minSteel, selectBars, shear, deflection, designBeam, designColumn, designSlab, designAll, run, r1 };
+  SQ.design = { BARS, area, materials, flexure, minSteel, selectBars, shear, deflection, designBeam, designColumn, designSlab, designAll, run, r1, barLayers, beamSections };
   if (typeof module !== 'undefined' && module.exports) module.exports = SQ;
 })(typeof window !== 'undefined' ? window : globalThis);

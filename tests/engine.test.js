@@ -149,3 +149,22 @@ test('DXF export: valid R12 structure with layers, plans and schedules', () => {
   const one = SQ.dxf.exportDXF(p, null, { floors: ['F2'] });
   assert.ok(one.includes('FLOOR KEY PLAN: 1b') && !one.includes('FLOOR KEY PLAN: gb') && !one.includes('BEAM SCHEDULE'));
 });
+
+test('beam sections: lettered cuts at supports and mid-spans, heavier steel at shared supports', () => {
+  const p = M.sampleProject();
+  const an = D.run(p);
+  for (const b of p.beams) {
+    const des = an.design.beams[b.id], res = an.beams[b.id];
+    const secs = D.beamSections(p, b, des, res);
+    const spans = res.regions.filter((r) => r.type === 'span').length;
+    assert.ok(secs.length >= 2 * spans + 1 - 0, `${M.label(p, b)} has ${secs.length} sections`);
+    secs.forEach((c, i) => assert.equal(c.mark, String.fromCharCode(65 + i)));
+    for (const c of secs) assert.equal(c.topLayers.reduce((a, n) => a + n, 0), c.top.n);
+  }
+  const b4 = p.beams.find((b) => b.floorId === 'F2' && b.mark === 4);
+  const d4 = an.design.beams[b4.id];
+  const mid = D.beamSections(p, b4, d4, an.beams[b4.id]).find((c) => c.kind === 'support' && c.x > 0 && c.x < an.beams[b4.id].L);
+  assert.ok(mid.top.area >= Math.max(d4.spans[0].topR.bars.area, d4.spans[1].topL.bars.area) - 1e-9);
+  const dxf = SQ.dxf.exportDXF(p, an, { floors: ['F2'] });
+  assert.ok(dxf.includes('SECTION A-A') && dxf.includes('BEAM DETAILS - First Floor'));
+});

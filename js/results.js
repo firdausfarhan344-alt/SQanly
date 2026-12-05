@@ -115,6 +115,14 @@
       svg += txt(xm, bot + 56, `${s.bot.bars.text} bottom · ${s.links.text}`, { c: '#8fe3d6' });
       svg += txt(xm, bot + 70, `span ${s.index}: ${s.length.toFixed(2)} m ${s.ok ? '✓' : '✗'}`, { c: s.ok ? '#6fe08a' : '#ff8f88', s: 10 });
     });
+    // section cut marks A-A, B-B ... (heavy tick + letter above and below the beam)
+    for (const c of SQ.design.beamSections(project, beam, des, res)) {
+      const x = Math.min(X(L) - 3, Math.max(X(0) + 3, X(c.x)));
+      svg += `<line x1="${x}" y1="${top - 26}" x2="${x}" y2="${top - 12}" stroke="#f2c200" stroke-width="2.5"/><line x1="${x}" y1="${bot + 12}" x2="${x}" y2="${bot + 26}" stroke="#f2c200" stroke-width="2.5"/>`;
+      svg += `<line x1="${x}" y1="${top - 12}" x2="${x}" y2="${bot + 12}" stroke="#f2c200" stroke-width="0.8" stroke-dasharray="4 3"/>`;
+      svg += `<path d="M${x} ${top - 26} h8 M${x} ${bot + 26} h8" stroke="#f2c200" stroke-width="2.5"/>`;
+      svg += txt(x + 12, top - 22, c.mark, { a: 'start', c: '#f2c200', w: 700, s: 12 }) + txt(x + 12, bot + 32, c.mark, { a: 'start', c: '#f2c200', w: 700, s: 12 });
+    }
     y = bot + 90;
 
     const diagram = (title, arrMax, arrMin, unit, invert, y0, hgt, colA, colB) => {
@@ -143,36 +151,64 @@
     return `<svg width="${width}" height="${y}" viewBox="0 0 ${width} ${y}">${svg}</svg>`;
   }
 
-  function sectionSVG(b, h, cover, topN, topD, botN, botD, label) {
-    const s = Math.min(130 / h, 110 / b), W = b * s, H = h * s, ox = 20, oy = 24;
-    let g = `<rect x="${ox}" y="${oy}" width="${W}" height="${H}" fill="#2a3341" stroke="#cfd8e3"/>`;
-    const c = (cover + 10) * s;
-    g += `<rect x="${ox + c * 0.6}" y="${oy + c * 0.6}" width="${W - 1.2 * c}" height="${H - 1.2 * c}" fill="none" stroke="#8fe3d6" stroke-dasharray="3 2"/>`;
-    const bars = (n, d, yy, col) => {
+  /** Cross-section drawing "SECTION A-A": outline, link, bars in layers, dimensions and bar labels. */
+  function sectionSVG(sec, st, opts = {}) {
+    const ink = opts.ink || '#d8dee9', con = opts.concrete || '#2a3341', linkC = opts.link || '#8fe3d6';
+    const topC = opts.topColor || '#ff9a92', botC = opts.botColor || '#6fd3c6', mute = opts.muted || '#93a0b4';
+    const b = sec.b, h = sec.h;
+    const sc = Math.min(150 / h, 110 / b);
+    const W = b * sc, H = h * sc, ox = 46, oy = 38;
+    const cv = st.cover * sc, ld = Math.max(1.5, st.linkDia * sc);
+    const t = (x, y, s, o = {}) => `<text x="${x}" y="${y}" fill="${o.c || ink}" font-size="${o.s || 11}" text-anchor="${o.a || 'middle'}" font-family="Segoe UI, sans-serif" ${o.w ? `font-weight="${o.w}"` : ''} ${o.rot ? `transform="rotate(${o.rot} ${x} ${y})"` : ''}>${esc(s)}</text>`;
+    let g = `<rect x="${ox}" y="${oy}" width="${W}" height="${H}" fill="${con}" stroke="${ink}" stroke-width="1.2"/>`;
+    // link (rounded rectangle at cover)
+    g += `<rect x="${ox + cv + ld / 2}" y="${oy + cv + ld / 2}" width="${W - 2 * cv - ld}" height="${H - 2 * cv - ld}" rx="${ld * 1.5}" fill="none" stroke="${linkC}" stroke-width="${ld}"/>`;
+    const drawBars = (bars, layers, fromTop, col) => {
+      if (!bars || !bars.n) return '';
       let o = '';
-      const r = Math.max(2.5, (d / 2) * s);
-      for (let i = 0; i < n; i++) {
-        const xx = n === 1 ? ox + W / 2 : ox + c + r + ((W - 2 * c - 2 * r) * i) / (n - 1);
-        o += `<circle cx="${xx}" cy="${yy}" r="${r}" fill="${col}"/>`;
-      }
+      const r = Math.max(2.2, (bars.dia / 2) * sc);
+      const gapV = Math.max(bars.dia, 25) * sc;
+      layers.forEach((n, li) => {
+        const inner = W - 2 * (cv + ld) - 2 * r;
+        const yy = fromTop ? oy + cv + ld + r + li * (2 * r + gapV) : oy + H - cv - ld - r - li * (2 * r + gapV);
+        for (let i = 0; i < n; i++) {
+          const xx = n === 1 ? ox + W / 2 : ox + cv + ld + r + (inner * i) / (n - 1);
+          o += `<circle cx="${xx.toFixed(1)}" cy="${yy.toFixed(1)}" r="${r.toFixed(1)}" fill="${col}"/>`;
+        }
+      });
       return o;
     };
-    g += bars(Math.min(topN, 6), topD, oy + c + 3, '#ff9a92') + bars(Math.min(botN, 6), botD, oy + H - c - 3, '#6fd3c6');
-    g += `<text x="${ox + W / 2}" y="14" fill="#d8dee9" font-size="11" text-anchor="middle">${esc(label)}</text>`;
-    g += `<text x="${ox + W / 2}" y="${oy + H + 16}" fill="#93a0b4" font-size="10" text-anchor="middle">${b} x ${h}</text>`;
-    return `<svg width="${W + 40}" height="${H + 50}">${g}</svg>`;
+    g += drawBars(sec.top, sec.topLayers, true, topC) + drawBars(sec.bot, sec.botLayers, false, botC);
+    // dimensions
+    const dy = oy + H + 14;
+    g += `<path d="M${ox} ${dy} H${ox + W} M${ox} ${dy - 4} v8 M${ox + W} ${dy - 4} v8" stroke="${mute}"/>` + t(ox + W / 2, dy + 13, b, { c: mute, s: 10 });
+    const dx = ox - 14;
+    g += `<path d="M${dx} ${oy} V${oy + H} M${dx - 4} ${oy} h8 M${dx - 4} ${oy + H} h8" stroke="${mute}"/>` + t(dx - 6, oy + H / 2, h, { c: mute, s: 10, rot: -90 });
+    // bar and link labels
+    const lx = ox + W + 10;
+    g += `<path d="M${ox + W - cv - 6} ${oy + cv + 8} L${lx - 2} ${oy + 8}" stroke="${topC}" stroke-width="0.8"/>` + t(lx, oy + 12, `${sec.top ? sec.top.text : ''}${sec.top && sec.top.hanger ? ' (hanger)' : ''}`, { a: 'start', c: topC });
+    g += `<path d="M${ox + W - cv - 6} ${oy + H - cv - 8} L${lx - 2} ${oy + H - 8}" stroke="${botC}" stroke-width="0.8"/>` + t(lx, oy + H - 4, sec.bot ? sec.bot.text : '', { a: 'start', c: botC });
+    g += t(lx, oy + H / 2 + 4, sec.links ? sec.links.text : '', { a: 'start', c: linkC });
+    // title
+    g += t(ox + W / 2, 16, `SECTION ${sec.mark}-${sec.mark}`, { w: 700, s: 13 });
+    g += `<line x1="${ox + W / 2 - 48}" y1="20" x2="${ox + W / 2 + 48}" y2="20" stroke="${ink}"/>`;
+    g += t(ox + W / 2, oy + H + 44, sec.where, { c: mute, s: 10 });
+    const width = ox + W + 110, height = oy + H + 54;
+    return `<svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${g}</svg>`;
+  }
+
+  function sectionsRow(project, beam, des, res, opts) {
+    return SQ.design.beamSections(project, beam, des, res).map((c) => sectionSVG(c, project.settings, opts)).join('');
   }
 
   function beamDetailHTML(app, beamId) {
     const p = app.project, beam = M.findMember(p, beamId);
     const res = app.analysis.beams[beamId], des = app.analysis.design.beams[beamId];
     if (!res || res.error || !des) return `<p>${esc((res && res.error) || 'No result for this beam.')}</p>`;
-    let h = `<div class="detail">${beamDetailSVG(p, beam, res, des)}<div class="row" style="margin-top:10px">`;
-    des.spans.forEach((s) => {
-      h += sectionSVG(beam.b, beam.h, p.settings.cover, s.topL.bars.n, s.topL.bars.dia, s.bot.bars.n, s.bot.bars.dia, `Span ${s.index} – support`);
-      h += sectionSVG(beam.b, beam.h, p.settings.cover, 2, s.topL.bars.dia || 12, s.bot.bars.n, s.bot.bars.dia, `Span ${s.index} – midspan`);
-    });
-    h += `</div>${spanCalcTable(des, app.analysis.code)}
+    let h = `<div class="detail">${beamDetailSVG(p, beam, res, des)}
+      <h4 style="margin:12px 0 6px">Beam sections (cut marks shown on the elevation)</h4>
+      <div class="row">${sectionsRow(p, beam, des, res)}</div>`;
+    h += `${spanCalcTable(des, app.analysis.code)}
       <h4 style="margin:12px 0 4px">Loads on this beam (characteristic)</h4>${loadTable(res)}</div>`;
     return h;
   }
@@ -218,6 +254,7 @@
         body += `<h3>${M.label(p, b)} (${b.b} x ${b.h}) ${M.gridRef(p, b.p1)} → ${M.gridRef(p, b.p2)} ${des ? (des.ok ? '<span class="ok">OK</span>' : '<span class="bad">FAIL</span>') : ''}</h3>`;
         if (!res || res.error || !des) { body += `<p class="bad">${esc((res && res.error) || 'Not analysed')}</p>`; continue; }
         body += beamDetailSVG(p, b, res, des, 760).replace(/fill="#d8dee9"/g, 'fill="#222"').replace(/#bfe9e3/g, '#124').replace(/#0d1219/g, '#fff').replace(/#2a3341/g, '#e8edf2');
+        body += `<div class="secrow">${sectionsRow(p, b, des, res, { ink: '#222', concrete: '#eef1f4', link: '#0a7d70', topColor: '#c0392b', botColor: '#1f5fbf', muted: '#666' })}</div>`;
         body += spanCalcTable(des, an.code);
         const notes = des.spans.flatMap((s) => s.notes);
         if (notes.length) body += `<ul>${notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>`;
@@ -250,7 +287,7 @@
       h1{font-size:22px} h2{font-size:16px;border-bottom:2px solid #2bb3a3;padding-bottom:3px;margin-top:28px} h3{font-size:13px;margin:18px 0 6px}
       table{border-collapse:collapse;width:100%;margin:6px 0} th,td{border:1px solid #bbb;padding:3px 6px;text-align:left;vertical-align:top} th{background:#eef4f3}
       .meta{color:#666} .ok{color:#18802e;font-weight:bold} .bad{color:#c22;font-weight:bold} svg{background:#fff;border:1px solid #ccc;max-width:100%}
-      .bar{position:sticky;top:0;background:#fff;padding:6px 0;border-bottom:1px solid #ddd} @media print{.bar{display:none}}
+      .secrow{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0} .secrow svg{border:none} .bar{position:sticky;top:0;background:#fff;padding:6px 0;border-bottom:1px solid #ddd} @media print{.bar{display:none}}
     </style></head><body><div class="bar"><button onclick="print()">Print / Save as PDF</button></div>${body}</body></html>`);
     w.document.close();
   }
