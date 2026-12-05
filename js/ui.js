@@ -21,6 +21,7 @@
     marks: '<path d="M3 5h4M3 10h8M3 15h12" stroke="currentColor" stroke-width="2"/><text x="14" y="8" font-size="7" fill="currentColor">1</text>',
     report: '<path d="M4 2h9l3 3v13H4z" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M7 8h6M7 11h6M7 14h4" stroke="currentColor"/>',
     settings: '<circle cx="10" cy="10" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M10 1v3M10 16v3M1 10h3M16 10h3M3.6 3.6l2.1 2.1M14.3 14.3l2.1 2.1M3.6 16.4l2.1-2.1M14.3 5.7l2.1-2.1" stroke="currentColor" stroke-width="1.6"/>',
+    cad: '<path d="M3 17L17 3M3 3h6M3 3v6M17 17h-6M17 17v-6" stroke="currentColor" stroke-width="1.8" fill="none"/>',
     auto: '<rect x="3" y="3" width="5" height="5" fill="currentColor"/><rect x="12" y="12" width="5" height="5" fill="currentColor"/><path d="M8 8l4 4" stroke="currentColor"/>',
   };
   const svg = (name) => `<svg viewBox="0 0 20 20">${ICON[name] || ''}</svg>`;
@@ -30,6 +31,7 @@
     const menus = [
       ['File', [
         ['New project', () => app.newProject(), 'Ctrl+N'], ['Open…', () => app.openFile(), 'Ctrl+O'], ['Save as file', () => app.saveFile(), 'Ctrl+S'], '-',
+        ['Export to AutoCAD (DXF)…', () => dxfDialog(app), 'Ctrl+E'], '-',
         ['Load sample project', () => app.loadSample()], ['Project name…', () => projectNameDialog(app)], '-', ['Print calculation report', () => app.openReport()],
       ]],
       ['Edit', [
@@ -109,6 +111,7 @@
       ['cmd', 'settings', 'Code', 'Design code & materials', () => settingsDialog(app)],
       ['run', 'run', 'Analyse & Design', 'Run analysis and design (F5)', () => app.runAnalysis()],
       ['cmd', 'report', 'Report', 'Printable calculation report', () => app.openReport()],
+      ['cmd', 'cad', 'DXF', 'Export drawings to AutoCAD (DXF)', () => dxfDialog(app)],
     ];
     tb.innerHTML = '';
     for (const it of items) {
@@ -475,6 +478,29 @@
     }, true]]);
   }
 
+  function dxfDialog(app) {
+    const p = app.project, an = app.analysis;
+    const hasRes = !!an;
+    const body = `<p style="margin-top:0;color:#93a0b4">Exports floor key plans as a DXF drawing (millimetres) that opens in AutoCAD, BricsCAD, ZWCAD, LibreCAD and other CAD programs. Each element type is on its own layer (SQ-GRID, SQ-BEAM, SQ-COLUMN, SQ-SLAB, SQ-DIM, SQ-DESIGN, SQ-SCHEDULE…).</p>
+      <div class="form">
+        <label>Floors</label>
+        <div>${M.floorsSorted(p).reverse().map((f) => `<label style="display:block"><input type="checkbox" class="dxf-floor" value="${f.id}" ${f.id === app.floorId ? 'checked' : ''}> ${esc(f.name)} (${esc(f.beamPrefix)})</label>`).join('')}
+          <a class="link" id="dxf-all">select all floors</a></div>
+        <label>Design annotations</label><label><input type="checkbox" id="dxf-design" ${hasRes ? 'checked' : 'disabled'}> Reinforcement text on beams and slabs</label>
+        <label>Schedules</label><label><input type="checkbox" id="dxf-sched" ${hasRes ? 'checked' : 'disabled'}> Beam, column and slab schedules under each plan</label>
+      </div>
+      ${hasRes ? (app.stale ? '<p class="pill warn">Design results are out of date – press F5 first for current reinforcement.</p>' : '') : '<p style="color:#e7a33e">Run Analyse &amp; Design (F5) first to include reinforcement and schedules.</p>'}`;
+    const m = modal('Export to AutoCAD (DXF)', body, [['Cancel', null], ['Export DXF', (el) => {
+      const floors = [...el.querySelectorAll('.dxf-floor:checked')].map((i) => i.value);
+      if (!floors.length) { toast('Choose at least one floor'); return false; }
+      const txt = SQ.dxf.exportDXF(p, an, { floors, design: hasRes && $('#dxf-design', el).checked, schedule: hasRes && $('#dxf-sched', el).checked });
+      const fname = `${p.name.replace(/[^\w-]+/g, '_') || 'project'}${floors.length === 1 ? '_' + M.floorById(p, floors[0]).beamPrefix : ''}.dxf`;
+      app.download(fname, txt, 'application/dxf');
+      toast(`Exported ${fname}`);
+    }, true]], { width: 600 });
+    $('#dxf-all', m.el).onclick = () => m.el.querySelectorAll('.dxf-floor').forEach((i) => (i.checked = true));
+  }
+
   function projectNameDialog(app) {
     modal('Project', `<div class="form"><label>Project name</label><input id="pn" value="${esc(app.project.name)}"></div>`, [['Cancel', null], ['OK', (el) => {
       app.checkpoint(); app.project.name = $('#pn', el).value || 'Untitled'; app.changed();
@@ -507,5 +533,5 @@
       <p style="color:#e7a33e">Results are for preliminary design and learning. All output must be checked by a qualified structural engineer.</p></div>`, [['Close', null, true]]);
   }
 
-  SQ.ui = { buildMenus, buildToolbar, syncToolbar, renderExplorer, renderProps, modal, confirmBox, toast, gridDialog, floorsDialog, settingsDialog, copyFloorDialog, helpDialog, aboutDialog, esc };
+  SQ.ui = { buildMenus, buildToolbar, syncToolbar, renderExplorer, renderProps, modal, confirmBox, toast, gridDialog, floorsDialog, settingsDialog, copyFloorDialog, dxfDialog, helpDialog, aboutDialog, esc };
 })(typeof window !== 'undefined' ? window : globalThis);

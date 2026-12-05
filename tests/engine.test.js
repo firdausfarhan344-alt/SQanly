@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 require('../js/model.js');
 require('../js/analysis.js');
 require('../js/design.js');
+require('../js/dxf.js');
 const SQ = globalThis.SQ;
 const { model: M, analysis: A, design: D } = SQ;
 
@@ -129,4 +130,22 @@ test('grid reference parsing', () => {
   assert.deepEqual(M.parseRef(p, '(3,B1)'), { x: 3000, y: 3000 });
   assert.deepEqual(M.parseRef(p, 'B1,3'), { x: 3000, y: 3000 });
   assert.equal(M.gridRef(p, { x: 7000, y: 7000 }), '(6,D)');
+});
+
+test('DXF export: valid R12 structure with layers, plans and schedules', () => {
+  const p = M.sampleProject();
+  const an = D.run(p);
+  const dxf = SQ.dxf.exportDXF(p, an, {});
+  const lines = dxf.split('\r\n');
+  assert.equal(lines[1], 'SECTION');
+  assert.ok(dxf.includes('AC1009'));
+  assert.ok(dxf.trimEnd().endsWith('EOF'));
+  assert.equal((lines.length - 1) % 2, 0, 'group codes come in pairs');
+  for (let i = 0; i < lines.length - 1; i += 2) assert.match(lines[i].trim(), /^-?\d+$/, `group code at line ${i}`);
+  for (const l of SQ.dxf.LAYERS) assert.ok(dxf.includes(l[0]), l[0]);
+  assert.ok(dxf.includes('FLOOR KEY PLAN: gb') && dxf.includes('FLOOR KEY PLAN: rb'));
+  assert.ok(dxf.includes('BEAM SCHEDULE'));
+  assert.ok(/[^\x09\x0a\x0d\x20-\x7e]/.test(dxf) === false, 'ASCII only');
+  const one = SQ.dxf.exportDXF(p, null, { floors: ['F2'] });
+  assert.ok(one.includes('FLOOR KEY PLAN: 1b') && !one.includes('FLOOR KEY PLAN: gb') && !one.includes('BEAM SCHEDULE'));
 });

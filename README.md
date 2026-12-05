@@ -19,6 +19,7 @@ No install and no build step: open `index.html` in Chrome, Edge or Firefox.
 | **Analysis** | Slab loads go to the beams by 45° yield lines. Beams are solved by the finite element method as continuous beams. Secondary beams are solved first, and their reactions become point loads on the beams that carry them. BS 8110 / EC2 pattern loading. Column load take-down from the roof to the foundation, including transfer columns. |
 | **Design** | **BS 8110-1:1997** or **Eurocode 2**: beam flexure (singly/doubly reinforced), shear links, span/depth deflection; axially loaded columns; one-way and two-way slabs; pad footing sizes. |
 | **Output** | Green/red pass-fail overlay on the plan and in 3D, results tables, beam bending-moment and shear envelopes with bar layout, and a printable calculation report (save it as PDF). |
+| **AutoCAD export** | **File → Export to AutoCAD (DXF)** (`Ctrl+E`) writes floor key plans in millimetres, with grids, bubbles, dimensions, beam outlines and labels, columns, slabs, reinforcement text and beam/column/slab schedules. Each element type is on its own layer (`SQ-GRID`, `SQ-BEAM`, `SQ-COLUMN`…). The file opens in AutoCAD, BricsCAD, ZWCAD and LibreCAD. |
 | **Files** | Autosaves in the browser. Save and open `.sqa.json` project files. Unlimited undo/redo. |
 
 ## Quick start
@@ -38,7 +39,8 @@ To start your own model, choose **File → New project**, set the grid lines and
 | `C` | Add column | `F` | Zoom to fit |
 | `S` | Add slab | `F3` | Snap on/off |
 | `V` / `Esc` | Select / finish command | `PgUp` / `PgDn` | Change floor |
-| `Del` | Delete selected | `Ctrl+Z` / `Ctrl+Y` | Undo / redo |
+| `Del` | Delete selected | `Ctrl+E` | Export to AutoCAD (DXF) |
+| | | `Ctrl+Z` / `Ctrl+Y` | Undo / redo |
 
 Use the mouse wheel to zoom. Pan with middle-drag, right-drag or `Space`+drag. Right-click ends a beam chain.
 
@@ -53,6 +55,7 @@ js/design.js        BS 8110 / EC2 beam, column and slab design
 js/plan.js          2D plan canvas (drawing tools, snapping, selection)
 js/view3d.js        3D view
 js/results.js       result tables, beam detail drawing, printable report
+js/dxf.js           AutoCAD DXF export (R12) of plans and schedules
 js/ui.js            menus, toolbar, project explorer, object viewer, dialogs
 js/app.js           application state, commands, undo/redo, persistence
 tests/              Node unit tests for the analysis and design engine

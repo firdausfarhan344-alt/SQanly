@@ -162,3 +162,4 @@ table.rt td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .report-inline th, .report-inline td { border: 1px solid #bbb; padding: 3px 6px; text-align: left; }
 .report-inline th { background: #eef4f3; } .report-inline .ok { color: #18802e; font-weight: 700; } .report-inline .bad { color: #c22; font-weight: 700; }
 .report-inline svg { max-width: 100%; height: auto; border: 1px solid #ccc; }
+.form input[type=checkbox] { width: auto; margin: 0 6px 0 0; vertical-align: middle; }

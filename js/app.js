@@ -234,13 +234,18 @@
       this.changed();
       this.plan.fit();
     },
-    saveFile() {
-      const blob = new Blob([JSON.stringify(this.project, null, 1)], { type: 'application/json' });
+    download(name, text, type) {
+      const blob = new Blob([text], { type: type || 'application/octet-stream' });
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
-      a.download = `${this.project.name.replace(/[^\w-]+/g, '_') || 'project'}.sqa.json`;
+      a.download = name;
+      document.body.appendChild(a);
       a.click();
+      a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    },
+    saveFile() {
+      this.download(`${this.project.name.replace(/[^\w-]+/g, '_') || 'project'}.sqa.json`, JSON.stringify(this.project, null, 1), 'application/json');
     },
     openFile() {
       const inp = document.createElement('input');
@@ -274,7 +279,7 @@
         if (typing) return;
         const k = e.key.toLowerCase();
         if (e.ctrlKey || e.metaKey) {
-          const map = { z: () => this.undoAction(), y: () => this.redoAction(), s: () => this.saveFile(), o: () => this.openFile(), a: () => this.selectAll(), n: () => this.newProject() };
+          const map = { z: () => this.undoAction(), y: () => this.redoAction(), s: () => this.saveFile(), o: () => this.openFile(), a: () => this.selectAll(), n: () => this.newProject(), e: () => UI.dxfDialog(this) };
           if (map[k]) { e.preventDefault(); map[k](); }
           return;
         }
