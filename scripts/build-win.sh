@@ -16,6 +16,12 @@ fi
 rm -rf "$OUT" && mkdir -p "$OUT"
 unzip -q "$CACHE/$ZIP" -d "$OUT"
 mv "$OUT/electron.exe" "$OUT/STAnly.exe"
+# put the STAnly logo and name into the exe (needs `npm install` for the resedit package)
+if node -e "require.resolve('resedit')" 2>/dev/null; then
+  node "$ROOT/scripts/set-exe-icon.js" "$OUT/STAnly.exe" "$ROOT/assets/icon.ico" "$(node -p "require('$ROOT/package.json').version")"
+else
+  echo "WARNING: resedit not installed (run npm install) - STAnly.exe keeps the default icon" >&2
+fi
 rm -f "$OUT/resources/default_app.asar"
 
 APP="$OUT/resources/app"

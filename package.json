@@ -9,5 +9,8 @@
     "start": "npx electron ."
   },
   "license": "UNLICENSED",
-  "main": "electron/main.js"
+  "main": "electron/main.js",
+  "devDependencies": {
+    "resedit": "^2.0.0"
+  }
 }

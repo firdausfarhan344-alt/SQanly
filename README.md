@@ -66,6 +66,8 @@ js/app.js           application state, commands, undo/redo, persistence
 tests/              Node unit tests for the analysis and design engine
 ```
 
+To build the Windows app, run `npm install` once (installs `resedit`, which puts the STAnly logo and name into the exe), then `npm run build:win`.
+
 Run the engine tests with `npm test` (Node 18 or newer, no dependencies).
 The tests check the beam solver against closed-form results (wL²/8, PL/4, two-span support moment, cantilever). They also check slab load transfer, global equilibrium (foundation loads = all applied loads) and BS 8110 / EC2 worked examples.
 
