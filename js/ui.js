@@ -1,4 +1,4 @@
-/* SQanly – menus, toolbar, project explorer, object viewer (property grid) and dialogs. */
+/* STanly – menus, toolbar, project explorer, object viewer (property grid) and dialogs. */
 (function (root) {
   'use strict';
   const SQ = (root.SQ = root.SQ || {});
@@ -56,7 +56,7 @@
       ['Design Result', [
         ['Results tables', () => app.setView('results')], ['Beam detail (selected beam)', () => app.detailSelected()], ['Calculation report', () => app.openReport()],
       ]],
-      ['Help', [['Quick guide', () => helpDialog()], ['About SQanly', () => aboutDialog()]]],
+      ['Help', [['Quick guide', () => helpDialog()], ['About STanly', () => aboutDialog()]]],
     ];
     const bar = $('#menubar');
     bar.innerHTML = '';
@@ -544,7 +544,7 @@
   function dxfDialog(app) {
     const p = app.project, an = app.analysis;
     const hasRes = !!an;
-    const body = `<p style="margin-top:0;color:#93a0b4">Exports floor key plans as a DXF drawing (millimetres) that opens in AutoCAD, BricsCAD, ZWCAD, LibreCAD and other CAD programs. Each element type is on its own layer (SQ-GRID, SQ-BEAM, SQ-COLUMN, SQ-SLAB, SQ-DIM, SQ-DESIGN, SQ-SCHEDULE…).</p>
+    const body = `<p style="margin-top:0;color:#93a0b4">Exports floor key plans as a DXF drawing (millimetres) that opens in AutoCAD, BricsCAD, ZWCAD, LibreCAD and other CAD programs. Each element type is on its own layer (ST-GRID, ST-BEAM, ST-COLUMN, ST-SLAB, ST-DIM, ST-DESIGN, ST-SCHEDULE…).</p>
       <div class="form">
         <label>Floors</label>
         <div>${M.floorsSorted(p).reverse().map((f) => `<label style="display:block"><input type="checkbox" class="dxf-floor" value="${f.id}" ${f.id === app.floorId ? 'checked' : ''}> ${esc(f.name)} (${esc(f.beamPrefix)})</label>`).join('')}
@@ -592,7 +592,7 @@
   }
 
   function aboutDialog() {
-    modal('About SQanly', `<div class="help"><p><b>SQanly</b> – a lightweight reinforced concrete building analysis and design tool that runs in your browser.</p>
+    modal('About STanly', `<div class="help"><p><b>STanly</b> – a lightweight reinforced concrete building analysis and design tool that runs in your browser.</p>
       <p>Grid-based floor modelling, slab load distribution, continuous beam analysis with pattern loading, column load take-down, and member design to BS 8110 or Eurocode 2.</p>
       <p style="color:#e7a33e">Results are for preliminary design and learning. All output must be checked by a qualified structural engineer.</p></div>`, [['Close', null, true]]);
   }

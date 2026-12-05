@@ -1,9 +1,10 @@
-/* SQanly – application state, commands, undo/redo, persistence and keyboard shortcuts. */
+/* STanly – application state, commands, undo/redo, persistence and keyboard shortcuts. */
 (function (root) {
   'use strict';
   const SQ = root.SQ;
   const M = SQ.model, UI = SQ.ui;
-  const STORE = 'sqanly.project.v1';
+  const STORE = 'stanly.project.v1';
+  const OLD_STORE = 'sqanly.project.v1'; // before the rename to STanly
   const $ = (s) => document.querySelector(s);
 
   const App = {
@@ -12,7 +13,7 @@
 
     init() {
       let p = null;
-      try { const raw = localStorage.getItem(STORE); if (raw) p = M.normalise(JSON.parse(raw)); } catch (e) { p = null; }
+      try { const raw = localStorage.getItem(STORE) || localStorage.getItem(OLD_STORE); if (raw) p = M.normalise(JSON.parse(raw)); } catch (e) { p = null; }
       this.project = p || M.sampleProject();
       this.floorId = M.floorsSorted(this.project)[0].id;
       UI.buildMenus(this);
@@ -245,11 +246,11 @@
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     },
     saveFile() {
-      this.download(`${this.project.name.replace(/[^\w-]+/g, '_') || 'project'}.sqa.json`, JSON.stringify(this.project, null, 1), 'application/json');
+      this.download(`${this.project.name.replace(/[^\w-]+/g, '_') || 'project'}.sta.json`, JSON.stringify(this.project, null, 1), 'application/json');
     },
     openFile() {
       const inp = document.createElement('input');
-      inp.type = 'file'; inp.accept = '.json,.sqa';
+      inp.type = 'file'; inp.accept = '.json,.sta,.sqa';
       inp.onchange = () => {
         const f = inp.files[0];
         if (!f) return;

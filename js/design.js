@@ -1,4 +1,4 @@
-/* SQanly – reinforced concrete design to BS 8110-1:1997 or EN 1992-1-1 (EC2).
+/* STanly – reinforced concrete design to BS 8110-1:1997 or EN 1992-1-1 (EC2).
  * Beams: flexure (singly/doubly reinforced, rectangular section), shear links, span/depth deflection.
  * Columns: short braced column under axial load (nominal eccentricity), slenderness flag.
  * Slabs: simply supported one-way / two-way (BS 8110 Table 3.13 coefficients).

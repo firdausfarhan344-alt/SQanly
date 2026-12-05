@@ -1,4 +1,4 @@
-/* SQanly – structural analysis.
+/* STanly – structural analysis.
  *  1. Slab loads are distributed to the supporting beams by 45° yield lines (two-way)
  *     or to the long edges (one-way, ly/lx > 2).
  *  2. Each beam is analysed as a continuous beam (2D Euler–Bernoulli FEM) on its supports:

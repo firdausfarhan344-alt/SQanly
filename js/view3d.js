@@ -1,4 +1,4 @@
-/* SQanly – simple shaded 3D model view (orthographic, painter's algorithm). */
+/* STanly – simple shaded 3D model view (orthographic, painter's algorithm). */
 (function (root) {
   'use strict';
   const SQ = (root.SQ = root.SQ || {});
