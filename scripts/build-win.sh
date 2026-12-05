@@ -20,7 +20,8 @@ rm -f "$OUT/resources/default_app.asar"
 
 APP="$OUT/resources/app"
 mkdir -p "$APP"
-cp -r "$ROOT/index.html" "$ROOT/css" "$ROOT/js" "$ROOT/electron" "$APP/"
+cp -r "$ROOT/index.html" "$ROOT/css" "$ROOT/js" "$ROOT/electron" "$ROOT/assets" "$APP/"
+cp "$ROOT/assets/icon.ico" "$OUT/STanly.ico"
 cat > "$APP/package.json" <<JSON
 { "name": "stanly", "productName": "STanly", "version": "$(node -p "require('$ROOT/package.json').version")", "main": "electron/main.js" }
 JSON
@@ -32,8 +33,13 @@ STanly – Structural Analysis & RC Design (portable Windows build)
 2. Double-click STanly.exe.
    If Windows SmartScreen says "Windows protected your PC", click
    "More info" -> "Run anyway" (the app is not code-signed).
+3. Optional: double-click "Create desktop shortcut.cmd" for a desktop
+   icon with the STanly logo.
 Your project autosaves; use File -> Save as file to keep a copy.
 TXT
+
+# Desktop shortcut with the STanly logo (uses built-in Windows PowerShell); CRLF line endings
+sed 's/$/\r/' "$ROOT/scripts/create-shortcut.cmd" > "$OUT/Create desktop shortcut.cmd"
 
 (cd "$DIST" && rm -f STanly-win-x64.zip && zip -qr -9 STanly-win-x64.zip STanly-win-x64)
 ls -lh "$DIST/STanly-win-x64.zip"

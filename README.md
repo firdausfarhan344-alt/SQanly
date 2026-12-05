@@ -53,6 +53,7 @@ Use the mouse wheel to zoom. Pan with middle-drag, right-drag or `Space`+drag. R
 index.html          app shell
 css/app.css         styles
 js/formula.js       safe formula parser and the editable formula catalogue
+assets/             STanly logo and icons (icon.ico for Windows)
 js/model.js         data model, geometry, grid references, editing operations
 js/analysis.js      load distribution, continuous-beam FEM, pattern loading, column take-down
 js/design.js        BS 8110 / EC2 beam, column and slab design

@@ -10,6 +10,7 @@ function createWindow() {
     minHeight: 640,
     title: 'STanly – Structural Analysis & RC Design',
     backgroundColor: '#1b212b',
+    icon: path.join(__dirname, '..', 'assets', process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
     autoHideMenuBar: true,
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
@@ -25,5 +26,6 @@ function createWindow() {
 }
 
 Menu.setApplicationMenu(null);
+if (process.platform === 'win32') app.setAppUserModelId('STanly'); // own taskbar group and icon
 app.whenReady().then(createWindow);
 app.on('window-all-closed', () => app.quit());

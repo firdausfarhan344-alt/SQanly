@@ -23,7 +23,7 @@ button, input, select { font: inherit; color: inherit; }
 /* title */
 #titlebar { display: flex; align-items: center; gap: 14px; padding: 0 12px; background: #141922; border-bottom: 1px solid var(--line); }
 .brand { display: flex; align-items: center; gap: 8px; font-weight: 600; letter-spacing: .3px; }
-.logo { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; background: linear-gradient(135deg, var(--accent), #2a6fdb); color: #fff; font-size: 11px; font-weight: 800; }
+.logo { width: 28px; height: 28px; object-fit: contain; vertical-align: middle; }
 .ver { color: var(--muted); font-weight: 400; font-size: 11px; }
 #project-title { color: var(--muted); }
 #stale-flag { margin-left: auto; color: var(--warn); font-size: 12px; display: none; }
