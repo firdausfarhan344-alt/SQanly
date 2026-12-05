@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SQanly – Structural Analysis &amp; RC Design</title>
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <div id="app">
+    <header id="titlebar">
+      <div class="brand"><span class="logo">SQ</span>SQanly <span class="ver">v0.1 · RC building design</span></div>
+      <div id="project-title"></div>
+      <div id="stale-flag">● Model changed since last analysis – press F5 to re-analyse</div>
+    </header>
+    <nav id="menubar"></nav>
+    <div id="toolbar"></div>
+    <main id="workspace">
+      <aside id="leftpane">
+        <section class="panel">
+          <div class="panel-head">Project Explorer</div>
+          <div id="explorer" class="panel-body"></div>
+        </section>
+        <section class="panel">
+          <div class="panel-head">Object Viewer</div>
+          <div id="props" class="panel-body"></div>
+          <div id="prop-help"></div>
+        </section>
+      </aside>
+      <section id="center">
+        <div id="tabs">
+          <div class="tab active" data-view="plan">Plan</div>
+          <div class="tab" data-view="3d">3D View</div>
+          <div class="tab" data-view="results">Design Results</div>
+        </div>
+        <div id="views">
+          <div class="view active" id="view-plan"><canvas id="plan"></canvas></div>
+          <div class="view" id="view-3d"><canvas id="c3d"></canvas><div class="hint-3d">Drag to rotate · wheel to zoom · double-click to reset</div></div>
+          <div class="view" id="view-results"><div id="results"></div></div>
+        </div>
+      </section>
+    </main>
+    <footer id="statusbar">
+      <span id="st-cmd">Ready</span>
+      <span id="st-ref"></span>
+      <span id="st-coord">0, 0</span>
+      <span id="st-snap" class="on" title="Toggle snap (F3)">SNAP</span>
+      <span id="st-floor"></span>
+    </footer>
+  </div>
+  <div id="modal-root"></div>
+
+  <script src="js/model.js"></script>
+  <script src="js/analysis.js"></script>
+  <script src="js/design.js"></script>
+  <script src="js/plan.js"></script>
+  <script src="js/view3d.js"></script>
+  <script src="js/results.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

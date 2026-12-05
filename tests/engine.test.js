@@ -1,0 +1,132 @@
+// Run with: node --test tests/
+const test = require('node:test');
+const assert = require('node:assert/strict');
+require('../js/model.js');
+require('../js/analysis.js');
+require('../js/design.js');
+const SQ = globalThis.SQ;
+const { model: M, analysis: A, design: D } = SQ;
+
+const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg || ''} expected ${b}, got ${a}`);
+const fac = A.FACTORS.BS8110;
+const EI = 1e5;
+
+test('simply supported beam, UDL: M = wL²/8, R = wL/2', () => {
+  const r = A.solveBeam(6000, [0, 6000], [{ a: 0, b: 6000, wa: 10, wb: 10, cat: 'G' }], [], EI, fac);
+  const wu = 1.4 * 10;
+  near(Math.max(...r.stations.Mmax), (wu * 36) / 8, 0.2, 'Mmax');
+  near(r.RG[0], 30, 1e-6, 'RG');
+  near(r.regions[0].VL, wu * 3, 0.01, 'V');
+  // deflection 5wL^4/384EI (characteristic G + Q)
+  near(Math.max(...r.deflection.map(Math.abs)), ((5 * 10 * 6 ** 4) / (384 * EI)) * 1000, 0.01, 'defl');
+});
+
+test('two equal spans, UDL: support moment = -wL²/8', () => {
+  const r = A.solveBeam(8000, [0, 4000, 8000], [{ a: 0, b: 8000, wa: 10, wb: 10, cat: 'G' }], [], EI, { gMax: 1, gMin: 1, q: 1 });
+  near(Math.min(...r.stations.Mmin), -(10 * 16) / 8, 0.05, 'Msupport');
+  near(r.RG[1], 1.25 * 10 * 4, 1e-6, 'middle reaction');
+});
+
+test('central point load on simple span: M = PL/4', () => {
+  const r = A.solveBeam(4000, [0, 4000], [], [{ s: 2000, P: 20, cat: 'Q' }], EI, fac);
+  near(Math.max(...r.stations.Mmax), 1.6 * 20, 1e-6);
+});
+
+test('cantilever: fixed support moment and stability', () => {
+  const r = A.solveBeam(5000, [0, 4000], [{ a: 0, b: 5000, wa: 10, wb: 10, cat: 'G' }], [], EI, { gMax: 1, gMin: 1, q: 1 });
+  near(Math.min(...r.stations.Mmin), -5, 0.01, 'overhang moment wa²/2');
+  assert.equal(r.regions[1].type, 'cantilever');
+  assert.ok(A.solveBeam(4000, [0], [], [], EI, fac).error, 'one support is unstable');
+});
+
+test('pattern loading increases span moment over all-spans case', () => {
+  const r = A.solveBeam(12000, [0, 4000, 8000, 12000], [{ a: 0, b: 12000, wa: 5, wb: 5, cat: 'G' }, { a: 0, b: 12000, wa: 5, wb: 5, cat: 'Q' }], [], EI, fac);
+  const midSpan1 = r.regions[0].Msag;
+  // all-spans-loaded end span ≈ 0.08wL² ; pattern gives more
+  assert.ok(midSpan1 > 0.08 * (1.4 * 5 + 1.6 * 5) * 16);
+});
+
+test('slab load is fully transferred to beams (two-way and one-way)', () => {
+  for (const [w, h] of [[4000, 5000], [2000, 6000]]) {
+    const p = M.createProject();
+    p.grids.x = M.gridsFromSpacing(['A', 'B'], [w]);
+    p.grids.y = M.gridsFromSpacing(['1', '2'], [h]);
+    p.floors = [{ id: 'F1', name: 'L1', beamPrefix: 'b', slabPrefix: 's', level: 3 }];
+    const P = (r) => M.parseRef(p, r);
+    M.addBeam(p, 'F1', P('(1,A)'), P('(1,B)'));
+    M.addBeam(p, 'F1', P('(1,B)'), P('(2,B)'));
+    M.addBeam(p, 'F1', P('(2,B)'), P('(2,A)'));
+    M.addBeam(p, 'F1', P('(2,A)'), P('(1,A)'));
+    ['(1,A)', '(1,B)', '(2,A)', '(2,B)'].forEach((c) => M.addColumn(p, 'F1', P(c)));
+    assert.equal(M.autoSlabs(p, 'F1'), 1);
+    const an = A.analyseProject(p);
+    const slab = p.slabs[0];
+    const info = A.slabInfo(slab, p.settings);
+    let totalG = 0;
+    for (const b of p.beams) totalG += an.beams[b.id].RG.reduce((s, x) => s + x, 0);
+    const sw = p.beams.reduce((s, b) => s + (M.beamLength(b) / 1000) * 0.2 * 0.5 * 24, 0);
+    near(totalG, info.nG * (w / 1000) * (h / 1000) + sw, 1e-6, `slab ${w}x${h}`);
+    assert.equal(info.twoWay, h / w <= 2);
+  }
+});
+
+test('BS 8110 singly reinforced beam: worked example', () => {
+  const mat = { fcu: 30, fy: 460, fyv: 250 };
+  const f = D.flexure(185, 300, 500, 50, mat, 'BS8110');
+  near(f.K, 0.0822, 1e-3);
+  near(f.As, 942, 3);
+  assert.equal(f.doubly, false);
+  const f2 = D.flexure(400, 250, 400, 50, mat, 'BS8110');
+  assert.equal(f2.doubly, true);
+});
+
+test('EC2 flexure example', () => {
+  const f = D.flexure(200, 300, 450, 50, { fck: 30, fy: 500 }, 'EC2');
+  near(f.K, 200e6 / (300 * 450 * 450 * 30), 1e-9);
+  assert.ok(f.As > 1000 && f.As < 1200, `As ${f.As}`);
+});
+
+test('sample project analyses and designs without errors', () => {
+  const p = M.sampleProject();
+  const an = D.run(p);
+  assert.deepEqual(an.errors, []);
+  assert.equal(Object.values(an.beams).filter((r) => r.error).length, 0);
+  assert.equal(an.foundations.length, 10);
+  // load take-down: total foundation load equals sum of all applied loads (self-weight check roughly)
+  const totalFound = an.foundations.reduce((s, f) => s + f.G + f.Q, 0);
+  assert.ok(totalFound > 300, `total ${totalFound}`);
+  assert.ok(an.summary.members > 0);
+});
+
+test('global equilibrium: foundation loads = all applied loads', () => {
+  const p = M.sampleProject();
+  const an = A.analyseProject(p);
+  const st = p.settings;
+  let applied = 0;
+  for (const b of p.beams) {
+    const L = M.beamLength(b) / 1000;
+    applied += L * ((b.b / 1000) * (b.h / 1000) * st.concreteDensity + b.wallHeight * st.wallLoad);
+  }
+  for (const s of p.slabs) {
+    const i = A.slabInfo(s, st);
+    applied += (i.nG + i.nQ) * ((s.x2 - s.x1) / 1000) * ((s.y2 - s.y1) / 1000);
+  }
+  for (const c of p.columns) applied += an.columns[c.id].selfWeight;
+  const found = an.foundations.reduce((s, f) => s + f.G + f.Q, 0);
+  near(found, applied, 1e-6 * applied + 1e-6, 'equilibrium');
+});
+
+test('rearrange marks orders horizontal beams top-to-bottom then vertical left-to-right', () => {
+  const p = M.sampleProject();
+  M.rearrangeMarks(p, 'F1', 'beam');
+  const bs = M.onFloor(p.beams, 'F1').sort((a, b) => a.mark - b.mark);
+  assert.equal(M.gridRef(p, bs[0].p1).includes('1,'), true);
+  assert.equal(new Set(bs.map((b) => b.mark)).size, bs.length);
+});
+
+test('grid reference parsing', () => {
+  const p = M.sampleProject();
+  assert.deepEqual(M.parseRef(p, '(3,B1)'), { x: 3000, y: 3000 });
+  assert.deepEqual(M.parseRef(p, 'B1,3'), { x: 3000, y: 3000 });
+  assert.equal(M.gridRef(p, { x: 7000, y: 7000 }), '(6,D)');
+});

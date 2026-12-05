@@ -1,0 +1,254 @@
+/* SQanly – design result tables, beam detail drawing and printable calculation report. */
+(function (root) {
+  'use strict';
+  const SQ = (root.SQ = root.SQ || {});
+  const M = SQ.model;
+
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  const f1 = (x) => (x === undefined || x === null || !isFinite(x) ? '–' : Math.abs(x) < 0.05 ? '0.0' : (+x).toFixed(1));
+  const f0 = (x) => (x === undefined || x === null || !isFinite(x) ? '–' : Math.round(x).toString());
+  const pill = (ok, txt) => `<span class="pill ${ok ? 'ok' : 'bad'}">${txt || (ok ? 'OK' : 'FAIL')}</span>`;
+
+  function codeName(code) { return code === 'EC2' ? 'EN 1992-1-1 (Eurocode 2)' : 'BS 8110-1:1997'; }
+
+  function beamRows(project, an, floor, clickable) {
+    const rows = [];
+    const beams = M.onFloor(project.beams, floor.id).sort((a, b) => a.mark - b.mark);
+    for (const b of beams) {
+      const r = an.beams[b.id], d = an.design.beams[b.id];
+      const lab = `${M.label(project, b)}`;
+      const name = clickable ? `<span class="link" data-beam="${b.id}">${esc(lab)}</span>` : esc(lab);
+      if (!r || r.error || !d) {
+        rows.push(`<tr><td>${name}</td><td>${b.b}x${b.h}</td><td colspan="9">${esc((r && r.error) || 'Not analysed')}</td><td>${pill(false)}</td></tr>`);
+        continue;
+      }
+      d.spans.forEach((s, i) => {
+        rows.push(`<tr>
+          ${i === 0 ? `<td rowspan="${d.spans.length}">${name}</td><td rowspan="${d.spans.length}">${b.b}x${b.h}</td>` : ''}
+          <td>${s.index}${s.type === 'cantilever' ? ' (cant.)' : ''}<br><small>${esc(s.from)}–${esc(s.to)}</small></td>
+          <td class="num">${s.length.toFixed(2)}</td>
+          <td class="num">${f1(s.MhogL)}</td><td class="num">${f1(s.Msag)}</td><td class="num">${f1(s.MhogR)}</td>
+          <td class="num">${f1(Math.max(s.VL, s.VR))}</td>
+          <td>${s.topL.bars.text}${s.topR.bars.text !== s.topL.bars.text ? ` / ${s.topR.bars.text}` : ''}</td>
+          <td>${s.bot.bars.text}</td><td>${s.links.text}</td>
+          <td>${pill(s.ok)}${s.notes.length ? `<ul class="msgs">${s.notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}</td>
+        </tr>`);
+      });
+    }
+    return rows.join('');
+  }
+
+  function renderResults(app, el) {
+    const p = app.project, an = app.analysis;
+    if (!an) {
+      el.innerHTML = `<div class="empty-results">No results yet.<br>Build the model in the Plan tab, then run <b>Analysis → Analyse &amp; Design</b> (F5).<br><br><button class="btn primary" id="run-now">Analyse &amp; Design now</button></div>`;
+      el.querySelector('#run-now').onclick = () => app.runAnalysis();
+      return;
+    }
+    const s = an.summary;
+    const floors = M.floorsSorted(p).reverse();
+    let h = `<div class="results">
+      <h2>Analysis &amp; Design Results</h2>
+      ${app.stale ? '<p class="pill warn">The model has changed since this analysis – re-run (F5) to update.</p>' : ''}
+      <div class="cards">
+        <div class="card"><div class="v">${s.members}</div><div class="l">Members designed</div></div>
+        <div class="card"><div class="v" style="color:#6fe08a">${s.ok}</div><div class="l">Pass</div></div>
+        <div class="card"><div class="v" style="color:${s.fail ? '#ff8f88' : '#6fe08a'}">${s.fail}</div><div class="l">Fail / error</div></div>
+        <div class="card"><div class="v">${esc(p.settings.grade)}</div><div class="l">${codeName(an.code)}</div></div>
+        <div class="card"><div class="v">${an.factors.gMax}G + ${an.factors.q}Q</div><div class="l">ULS combination (pattern loaded)</div></div>
+      </div>
+      <div><button class="btn" id="btn-report">Open printable report</button></div>`;
+    if (an.errors.length || an.warnings.length) {
+      h += `<h3>Messages</h3><ul class="msgs">${an.errors.map((m) => `<li class="err">${esc(m)}</li>`).join('')}${an.warnings.map((m) => `<li class="warn">${esc(m)}</li>`).join('')}</ul>`;
+    }
+    for (const f of floors) {
+      h += `<h3>${esc(f.name)} – beams (${esc(f.beamPrefix)}), level ${(+f.level).toFixed(2)} m</h3>
+      <table class="rt"><tr><th>Beam</th><th>Size</th><th>Span</th><th>L (m)</th><th>M left kNm</th><th>M span kNm</th><th>M right kNm</th><th>V max kN</th><th>Top bars</th><th>Bottom bars</th><th>Links</th><th>Status</th></tr>
+      ${beamRows(p, an, f, true) || '<tr><td colspan="12">No beams</td></tr>'}</table>`;
+      const slabs = M.onFloor(p.slabs, f.id).sort((a, b) => a.mark - b.mark);
+      if (slabs.length) {
+        h += `<table class="rt"><tr><th>Slab</th><th>h (mm)</th><th>lx × ly (m)</th><th>Type</th><th>n ULS kN/m²</th><th>msx kNm/m</th><th>msy kNm/m</th><th>Short span bars</th><th>Long span bars</th><th>L/d (allow)</th><th>Status</th></tr>
+        ${slabs.map((sl) => { const d = an.design.slabs[sl.id]; if (!d) return ''; return `<tr><td>${M.label(p, sl)}</td><td>${sl.thk}</td><td>${(d.lx / 1000).toFixed(2)} × ${(d.ly / 1000).toFixed(2)}</td><td>${d.twoWay ? 'Two-way' : 'One-way'}</td><td class="num">${f1(d.n)}</td><td class="num">${f1(d.msx)}</td><td class="num">${f1(d.msy)}</td><td>${d.short.bars.text}</td><td>${d.long.bars.text}</td><td class="num">${f1(d.defl.ratio)} (${f1(d.defl.allow)})</td><td>${pill(d.ok)}${d.notes.map((n) => `<div class="msgs">${esc(n)}</div>`).join('')}</td></tr>`; }).join('')}</table>`;
+      }
+      const cols = M.onFloor(p.columns, f.id).sort((a, b) => a.mark - b.mark);
+      if (cols.length) {
+        h += `<table class="rt"><tr><th>Column (below ${esc(f.name)})</th><th>Location</th><th>Size</th><th>Height (m)</th><th>Gk kN</th><th>Qk kN</th><th>N ULS kN</th><th>As req mm²</th><th>Main bars</th><th>Links</th><th>Status</th></tr>
+        ${cols.map((c) => { const d = an.design.columns[c.id]; if (!d) return ''; return `<tr><td>${M.label(p, c)}</td><td>${M.gridRef(p, c)}</td><td>${c.b}x${c.h}</td><td class="num">${d.height.toFixed(2)}</td><td class="num">${f1(d.G)}</td><td class="num">${f1(d.Q)}</td><td class="num">${f1(d.N)}</td><td class="num">${f0(Math.max(d.Areq, d.Amin))}</td><td>${d.bars.text}</td><td>${d.links}</td><td>${pill(d.ok)}${d.notes.map((n) => `<div class="msgs">${esc(n)}</div>`).join('')}</td></tr>`; }).join('')}</table>`;
+      }
+    }
+    h += `<h3>Foundation reactions &amp; pad footing sizes (allowable bearing ${p.settings.bearing} kPa)</h3>
+      <table class="rt"><tr><th>Column</th><th>Location</th><th>Gk kN</th><th>Qk kN</th><th>Service kN</th><th>ULS kN</th><th>Area req m²</th><th>Pad size</th></tr>
+      ${an.foundations.map((f) => `<tr><td>${esc(f.label)}</td><td>${M.gridRef(p, f)}</td><td class="num">${f1(f.G)}</td><td class="num">${f1(f.Q)}</td><td class="num">${f1(f.service)}</td><td class="num">${f1(f.ult)}</td><td class="num">${f.area.toFixed(2)}</td><td>${f.side.toFixed(1)} × ${f.side.toFixed(1)} m</td></tr>`).join('')}</table>
+      <p style="color:#93a0b4">Results are for preliminary design. All output must be checked and certified by a qualified structural engineer.</p></div>`;
+    el.innerHTML = h;
+    el.querySelectorAll('[data-beam]').forEach((n) => (n.onclick = () => app.showBeamDetail(n.dataset.beam)));
+    el.querySelector('#btn-report').onclick = () => openReport(app);
+  }
+
+  // ---------------------------------------------------------- beam detail SVG
+  function beamDetailSVG(project, beam, res, des, width = 980) {
+    const L = res.L, pad = 60, W = width - 2 * pad;
+    const X = (x) => pad + (x / L) * W;
+    const st = res.stations;
+    let svg = '';
+    const txt = (x, y, s, o = {}) => `<text x="${x}" y="${y}" fill="${o.c || '#d8dee9'}" font-size="${o.s || 11}" text-anchor="${o.a || 'middle'}" font-family="Segoe UI, sans-serif" ${o.w ? `font-weight="${o.w}"` : ''}>${esc(s)}</text>`;
+    // elevation
+    let y = 30;
+    svg += txt(pad, 18, `${M.label(project, beam)} (${beam.b}x${beam.h}) – elevation`, { a: 'start', s: 13, w: 600, c: '#bfe9e3' });
+    const top = y + 30, bot = top + 34;
+    svg += `<rect x="${X(0)}" y="${top}" width="${W}" height="${bot - top}" fill="#2a3341" stroke="#93a0b4"/>`;
+    res.supportInfo.forEach((s) => {
+      const x = X(s.s / 1000);
+      svg += s.kind === 'column'
+        ? `<rect x="${x - 8}" y="${bot}" width="16" height="26" fill="#cfd8e3"/>`
+        : `<path d="M${x} ${bot} l-9 16 h18 z" fill="#e7a33e"/>`;
+      svg += txt(x, bot + 40, s.kind === 'column' ? M.label(project, M.findMember(project, s.ref) || { type: 'column', mark: '?' }) : `on ${M.label(project, M.findMember(project, s.ref))}`, { s: 10, c: '#93a0b4' });
+    });
+    des.spans.forEach((s, i) => {
+      const reg = res.regions[i];
+      const x0 = X(reg.x0), x1 = X(reg.x1), xm = (x0 + x1) / 2;
+      svg += `<line x1="${x0 + 4}" y1="${top + 6}" x2="${x0 + (x1 - x0) * 0.3}" y2="${top + 6}" stroke="#ff7b72" stroke-width="2.5"/>`;
+      svg += `<line x1="${x1 - (x1 - x0) * 0.3}" y1="${top + 6}" x2="${x1 - 4}" y2="${top + 6}" stroke="#ff7b72" stroke-width="2.5"/>`;
+      svg += `<line x1="${x0 + 4}" y1="${bot - 6}" x2="${x1 - 4}" y2="${bot - 6}" stroke="#6fd3c6" stroke-width="2.5"/>`;
+      svg += txt(x0 + 6, top - 8, s.topL.bars.text, { a: 'start', c: '#ff9a92' });
+      svg += txt(x1 - 6, top - 8, s.topR.bars.text, { a: 'end', c: '#ff9a92' });
+      svg += txt(xm, bot + 56, `${s.bot.bars.text} bottom · ${s.links.text}`, { c: '#8fe3d6' });
+      svg += txt(xm, bot + 70, `span ${s.index}: ${s.length.toFixed(2)} m ${s.ok ? '✓' : '✗'}`, { c: s.ok ? '#6fe08a' : '#ff8f88', s: 10 });
+    });
+    y = bot + 90;
+
+    const diagram = (title, arrMax, arrMin, unit, invert, y0, hgt, colA, colB) => {
+      const mx = Math.max(1e-6, ...arrMax.map(Math.abs), ...arrMin.map(Math.abs));
+      const Y = (v) => y0 + hgt / 2 + (invert ? 1 : -1) * (v / mx) * (hgt / 2 - 12);
+      let g = txt(pad, y0 - 6, title, { a: 'start', s: 12, w: 600, c: '#bfe9e3' });
+      g += `<line x1="${X(0)}" y1="${Y(0)}" x2="${X(L)}" y2="${Y(0)}" stroke="#5b6577"/>`;
+      const path = (arr) => arr.map((v, i) => `${i ? 'L' : 'M'}${X(st.x[i]).toFixed(1)} ${Y(v).toFixed(1)}`).join(' ');
+      const area = (arr, col) => `<path d="${path(arr)} L${X(L)} ${Y(0)} L${X(0)} ${Y(0)} Z" fill="${col}" fill-opacity="0.18" stroke="none"/><path d="${path(arr)}" fill="none" stroke="${col}" stroke-width="1.6"/>`;
+      g += area(arrMax, colA) + area(arrMin, colB);
+      // label extremes
+      const lab = (arr, pick) => {
+        let k = 0;
+        arr.forEach((v, i) => { if (pick(v, arr[k])) k = i; });
+        if (Math.abs(arr[k]) < 0.05) return '';
+        const yy = Y(arr[k]);
+        return txt(X(st.x[k]), yy + (yy > Y(0) ? 14 : -6), `${arr[k].toFixed(1)} ${unit}`, { s: 10 });
+      };
+      g += lab(arrMax, (a, b) => a > b) + lab(arrMin, (a, b) => a < b);
+      return g;
+    };
+    svg += diagram('Bending moment envelope (kNm, sagging plotted below)', st.Mmax, st.Mmin, 'kNm', true, y, 170, '#6fd3c6', '#ff7b72');
+    y += 190;
+    svg += diagram('Shear force envelope (kN)', st.Vmax, st.Vmin, 'kN', false, y, 150, '#e7a33e', '#9cc0ff');
+    y += 160;
+    return `<svg width="${width}" height="${y}" viewBox="0 0 ${width} ${y}">${svg}</svg>`;
+  }
+
+  function sectionSVG(b, h, cover, topN, topD, botN, botD, label) {
+    const s = Math.min(130 / h, 110 / b), W = b * s, H = h * s, ox = 20, oy = 24;
+    let g = `<rect x="${ox}" y="${oy}" width="${W}" height="${H}" fill="#2a3341" stroke="#cfd8e3"/>`;
+    const c = (cover + 10) * s;
+    g += `<rect x="${ox + c * 0.6}" y="${oy + c * 0.6}" width="${W - 1.2 * c}" height="${H - 1.2 * c}" fill="none" stroke="#8fe3d6" stroke-dasharray="3 2"/>`;
+    const bars = (n, d, yy, col) => {
+      let o = '';
+      const r = Math.max(2.5, (d / 2) * s);
+      for (let i = 0; i < n; i++) {
+        const xx = n === 1 ? ox + W / 2 : ox + c + r + ((W - 2 * c - 2 * r) * i) / (n - 1);
+        o += `<circle cx="${xx}" cy="${yy}" r="${r}" fill="${col}"/>`;
+      }
+      return o;
+    };
+    g += bars(Math.min(topN, 6), topD, oy + c + 3, '#ff9a92') + bars(Math.min(botN, 6), botD, oy + H - c - 3, '#6fd3c6');
+    g += `<text x="${ox + W / 2}" y="14" fill="#d8dee9" font-size="11" text-anchor="middle">${esc(label)}</text>`;
+    g += `<text x="${ox + W / 2}" y="${oy + H + 16}" fill="#93a0b4" font-size="10" text-anchor="middle">${b} x ${h}</text>`;
+    return `<svg width="${W + 40}" height="${H + 50}">${g}</svg>`;
+  }
+
+  function beamDetailHTML(app, beamId) {
+    const p = app.project, beam = M.findMember(p, beamId);
+    const res = app.analysis.beams[beamId], des = app.analysis.design.beams[beamId];
+    if (!res || res.error || !des) return `<p>${esc((res && res.error) || 'No result for this beam.')}</p>`;
+    let h = `<div class="detail">${beamDetailSVG(p, beam, res, des)}<div class="row" style="margin-top:10px">`;
+    des.spans.forEach((s) => {
+      h += sectionSVG(beam.b, beam.h, p.settings.cover, s.topL.bars.n, s.topL.bars.dia, s.bot.bars.n, s.bot.bars.dia, `Span ${s.index} – support`);
+      h += sectionSVG(beam.b, beam.h, p.settings.cover, 2, s.topL.bars.dia || 12, s.bot.bars.n, s.bot.bars.dia, `Span ${s.index} – midspan`);
+    });
+    h += `</div>${spanCalcTable(des, app.analysis.code)}
+      <h4 style="margin:12px 0 4px">Loads on this beam (characteristic)</h4>${loadTable(res)}</div>`;
+    return h;
+  }
+
+  function spanCalcTable(des, code) {
+    const kp = code === 'EC2' ? "K' = 0.167" : "K' = 0.156";
+    return `<table class="rt" style="margin-top:10px"><tr><th>Span</th><th>Position</th><th>M kNm</th><th>K (${kp})</th><th>z mm</th><th>As req mm²</th><th>Bars (As prov)</th><th>V kN</th><th>v N/mm²</th><th>v<sub>c</sub> N/mm²</th><th>Links</th><th>L/d (allow)</th></tr>
+      ${des.spans.map((s) => [['Left support', s.topL, s.shearL], ['Midspan', s.bot, null], ['Right support', s.topR, s.shearR]].map(([pos, f, sh], k) => `<tr>${k === 0 ? `<td rowspan="3">${s.index}<br>d = ${Math.round(des.d)}</td>` : ''}<td>${pos}</td><td class="num">${f1(f.M)}</td><td class="num">${f.K.toFixed(3)}</td><td class="num">${f0(f.z)}</td><td class="num">${f0(f.req)}</td><td>${f.bars.text} (${f0(f.bars.area)})</td><td class="num">${sh ? f1(sh.V) : ''}</td><td class="num">${sh ? sh.v.toFixed(2) : ''}</td><td class="num">${sh ? sh.vc.toFixed(2) : ''}</td><td>${sh ? sh.links.text : ''}</td>${k === 0 ? `<td rowspan="3" class="num">${f1(s.defl.ratio)}<br>(${f1(s.defl.allow)})</td>` : ''}</tr>`).join('')).join('')}</table>`;
+  }
+
+  function loadTable(res) {
+    const rows = [];
+    for (const d of res.loads.dist) rows.push(`<tr><td>${d.cat}</td><td>${esc(d.src)}</td><td>Distributed</td><td class="num">${(d.a / 1000).toFixed(2)} – ${(d.b / 1000).toFixed(2)} m</td><td class="num">${d.wa.toFixed(2)} → ${d.wb.toFixed(2)} kN/m</td></tr>`);
+    for (const pl of res.loads.points) if (Math.abs(pl.P) > 1e-6) rows.push(`<tr><td>${pl.cat}</td><td>${esc(pl.src)}</td><td>Point</td><td class="num">${(pl.s / 1000).toFixed(2)} m</td><td class="num">${pl.P.toFixed(2)} kN</td></tr>`);
+    return `<table class="rt"><tr><th>Case</th><th>Source</th><th>Type</th><th>Position</th><th>Value</th></tr>${rows.join('')}</table>`;
+  }
+
+  // ---------------------------------------------------------- report
+  function openReport(app) {
+    const p = app.project, an = app.analysis;
+    if (!an) return;
+    const st = p.settings, floors = M.floorsSorted(p).reverse();
+    let body = `<h1>${esc(p.name)} – Structural Calculation Report</h1>
+      <p class="meta">Generated by SQanly on ${new Date().toLocaleString()} · Design code: ${codeName(an.code)}</p>
+      <h2>1. Design basis</h2>
+      <table><tr><th>Concrete</th><td>${esc(st.grade)} (f<sub>cu</sub> = ${an.grade.fcu}, f<sub>ck</sub> = ${an.grade.fck} N/mm²), density ${st.concreteDensity} kN/m³</td></tr>
+      <tr><th>Reinforcement</th><td>Main f<sub>y</sub> = ${st.fy} N/mm², links f<sub>yv</sub> = ${st.fyv} N/mm²</td></tr>
+      <tr><th>Cover / links</th><td>${st.cover} mm nominal cover, ${st.linkDia} mm links</td></tr>
+      <tr><th>Load factors (ULS)</th><td>${an.factors.gMax} Gk + ${an.factors.q} Qk, minimum ${an.factors.gMin} Gk on unloaded spans (pattern loading)</td></tr>
+      <tr><th>Brick wall load</th><td>${st.wallLoad} kN/m² of wall height</td></tr>
+      <tr><th>Slab load distribution</th><td>45° yield-line (two-way, l<sub>y</sub>/l<sub>x</sub> ≤ 2) or to long edges (one-way)</td></tr>
+      <tr><th>Soil bearing</th><td>${st.bearing} kPa allowable</td></tr></table>
+      <h2>2. Floors</h2><table><tr><th>Floor</th><th>Beam prefix</th><th>Level (m)</th><th>Beams</th><th>Columns</th><th>Slabs</th></tr>
+      ${floors.map((f) => `<tr><td>${esc(f.name)}</td><td>${esc(f.beamPrefix)}</td><td>${(+f.level).toFixed(2)}</td><td>${M.onFloor(p.beams, f.id).length}</td><td>${M.onFloor(p.columns, f.id).length}</td><td>${M.onFloor(p.slabs, f.id).length}</td></tr>`).join('')}</table>`;
+    if (an.errors.length || an.warnings.length) body += `<h2>Messages</h2><ul>${[...an.errors, ...an.warnings].map((m) => `<li>${esc(m)}</li>`).join('')}</ul>`;
+    let sec = 3;
+    for (const f of floors) {
+      const beams = M.onFloor(p.beams, f.id).sort((a, b) => a.mark - b.mark);
+      if (!beams.length) continue;
+      body += `<h2>${sec++}. Beam design – ${esc(f.name)}</h2>`;
+      for (const b of beams) {
+        const res = an.beams[b.id], des = an.design.beams[b.id];
+        body += `<h3>${M.label(p, b)} (${b.b} x ${b.h}) ${M.gridRef(p, b.p1)} → ${M.gridRef(p, b.p2)} ${des ? (des.ok ? '<span class="ok">OK</span>' : '<span class="bad">FAIL</span>') : ''}</h3>`;
+        if (!res || res.error || !des) { body += `<p class="bad">${esc((res && res.error) || 'Not analysed')}</p>`; continue; }
+        body += beamDetailSVG(p, b, res, des, 760).replace(/fill="#d8dee9"/g, 'fill="#222"').replace(/#bfe9e3/g, '#124').replace(/#0d1219/g, '#fff').replace(/#2a3341/g, '#e8edf2');
+        body += spanCalcTable(des, an.code);
+        const notes = des.spans.flatMap((s) => s.notes);
+        if (notes.length) body += `<ul>${notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>`;
+      }
+    }
+    body += `<h2>${sec++}. Slab design</h2><table><tr><th>Slab</th><th>h</th><th>lx×ly m</th><th>Type</th><th>Gk/Qk kN/m²</th><th>n</th><th>αsx/αsy</th><th>msx/msy kNm/m</th><th>As req x/y</th><th>Bars x/y</th><th>L/d (allow)</th><th></th></tr>`;
+    for (const s of p.slabs) {
+      const d = an.design.slabs[s.id];
+      if (!d) continue;
+      body += `<tr><td>${M.label(p, s)}</td><td>${s.thk}</td><td>${(d.lx / 1000).toFixed(2)}×${(d.ly / 1000).toFixed(2)}</td><td>${d.twoWay ? '2-way' : '1-way'}</td><td>${d.nG.toFixed(2)}/${d.nQ.toFixed(2)}</td><td>${d.n.toFixed(2)}</td><td>${d.ax.toFixed(3)}/${d.ay.toFixed(3)}</td><td>${d.msx.toFixed(1)}/${d.msy.toFixed(1)}</td><td>${f0(d.short.req)}/${f0(d.long.req)}</td><td>${d.short.bars.text} / ${d.long.bars.text}</td><td>${d.defl.ratio.toFixed(1)} (${d.defl.allow.toFixed(1)})</td><td>${d.ok ? 'OK' : 'FAIL'}</td></tr>`;
+    }
+    body += `</table><h2>${sec++}. Column design (axial, braced)</h2><table><tr><th>Floor</th><th>Column</th><th>Location</th><th>Size</th><th>H m</th><th>Gk</th><th>Qk</th><th>N ULS kN</th><th>As req</th><th>Bars</th><th>Links</th><th>Slenderness</th><th></th></tr>`;
+    for (const f of floors) for (const c of M.onFloor(p.columns, f.id).sort((a, b) => a.mark - b.mark)) {
+      const d = an.design.columns[c.id];
+      if (!d) continue;
+      body += `<tr><td>${esc(f.name)}</td><td>${M.label(p, c)}</td><td>${M.gridRef(p, c)}</td><td>${c.b}x${c.h}</td><td>${d.height.toFixed(2)}</td><td>${f1(d.G)}</td><td>${f1(d.Q)}</td><td>${f1(d.N)}</td><td>${f0(Math.max(d.Areq, d.Amin))}</td><td>${d.bars.text}</td><td>${d.links}</td><td>${d.slenderness.toFixed(1)} / ${d.slenderLimit}</td><td>${d.ok ? 'OK' : 'FAIL'}</td></tr>`;
+    }
+    body += `</table><h2>${sec++}. Foundation reactions</h2><table><tr><th>Column</th><th>Location</th><th>Gk kN</th><th>Qk kN</th><th>Service kN</th><th>ULS kN</th><th>Pad footing</th></tr>
+      ${an.foundations.map((f) => `<tr><td>${esc(f.label)}</td><td>${M.gridRef(p, f)}</td><td>${f1(f.G)}</td><td>${f1(f.Q)}</td><td>${f1(f.service)}</td><td>${f1(f.ult)}</td><td>${f.side.toFixed(1)} × ${f.side.toFixed(1)} m</td></tr>`).join('')}</table>
+      <p class="meta">This report is produced for preliminary design. All results must be verified by a qualified structural engineer before construction.</p>`;
+    const w = window.open('', '_blank');
+    if (!w) { app.toast('Allow pop-ups to open the report'); return; }
+    w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(p.name)} – report</title><style>
+      body{font-family:Segoe UI,Arial,sans-serif;color:#222;margin:30px auto;max-width:900px;font-size:12px}
+      h1{font-size:22px} h2{font-size:16px;border-bottom:2px solid #2bb3a3;padding-bottom:3px;margin-top:28px} h3{font-size:13px;margin:18px 0 6px}
+      table{border-collapse:collapse;width:100%;margin:6px 0} th,td{border:1px solid #bbb;padding:3px 6px;text-align:left;vertical-align:top} th{background:#eef4f3}
+      .meta{color:#666} .ok{color:#18802e;font-weight:bold} .bad{color:#c22;font-weight:bold} svg{background:#fff;border:1px solid #ccc;max-width:100%}
+      .bar{position:sticky;top:0;background:#fff;padding:6px 0;border-bottom:1px solid #ddd} @media print{.bar{display:none}}
+    </style></head><body><div class="bar"><button onclick="print()">Print / Save as PDF</button></div>${body}</body></html>`);
+    w.document.close();
+  }
+
+  SQ.results = { renderResults, beamDetailHTML, openReport, esc };
+})(typeof window !== 'undefined' ? window : globalThis);
