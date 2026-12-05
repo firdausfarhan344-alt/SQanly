@@ -238,8 +238,13 @@
     body += `</table><h2>${sec++}. Foundation reactions</h2><table><tr><th>Column</th><th>Location</th><th>Gk kN</th><th>Qk kN</th><th>Service kN</th><th>ULS kN</th><th>Pad footing</th></tr>
       ${an.foundations.map((f) => `<tr><td>${esc(f.label)}</td><td>${M.gridRef(p, f)}</td><td>${f1(f.G)}</td><td>${f1(f.Q)}</td><td>${f1(f.service)}</td><td>${f1(f.ult)}</td><td>${f.side.toFixed(1)} × ${f.side.toFixed(1)} m</td></tr>`).join('')}</table>
       <p class="meta">This report is produced for preliminary design. All results must be verified by a qualified structural engineer before construction.</p>`;
-    const w = window.open('', '_blank');
-    if (!w) { app.toast('Allow pop-ups to open the report'); return; }
+    let w = null;
+    try { w = window.open('', '_blank'); } catch (e) { w = null; }
+    if (!w) {
+      // pop-ups blocked (e.g. embedded viewer): show the report inside the app instead
+      SQ.ui.modal('Calculation report', `<div class="report-inline">${body}</div>`, [['Close', null, true]], { width: 1000 });
+      return;
+    }
     w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(p.name)} – report</title><style>
       body{font-family:Segoe UI,Arial,sans-serif;color:#222;margin:30px auto;max-width:900px;font-size:12px}
       h1{font-size:22px} h2{font-size:16px;border-bottom:2px solid #2bb3a3;padding-bottom:3px;margin-top:28px} h3{font-size:13px;margin:18px 0 6px}

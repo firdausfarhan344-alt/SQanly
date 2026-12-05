@@ -155,3 +155,10 @@ table.rt td.num { text-align: right; font-variant-numeric: tabular-nums; }
 /* beam detail */
 .detail svg { background: #0d1219; border: 1px solid var(--line); border-radius: 6px; }
 .detail .row { display: flex; gap: 16px; flex-wrap: wrap; }
+
+.report-inline { background: #fff; color: #222; padding: 16px 22px; border-radius: 6px; font-size: 12px; }
+.report-inline h1 { font-size: 20px; } .report-inline h2 { font-size: 15px; border-bottom: 2px solid #2bb3a3; margin-top: 22px; }
+.report-inline table { border-collapse: collapse; width: 100%; margin: 6px 0; }
+.report-inline th, .report-inline td { border: 1px solid #bbb; padding: 3px 6px; text-align: left; }
+.report-inline th { background: #eef4f3; } .report-inline .ok { color: #18802e; font-weight: 700; } .report-inline .bad { color: #c22; font-weight: 700; }
+.report-inline svg { max-width: 100%; height: auto; border: 1px solid #ccc; }
