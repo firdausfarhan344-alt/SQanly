@@ -21,6 +21,7 @@
     marks: '<path d="M3 5h4M3 10h8M3 15h12" stroke="currentColor" stroke-width="2"/><text x="14" y="8" font-size="7" fill="currentColor">1</text>',
     report: '<path d="M4 2h9l3 3v13H4z" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M7 8h6M7 11h6M7 14h4" stroke="currentColor"/>',
     settings: '<circle cx="10" cy="10" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M10 1v3M10 16v3M1 10h3M16 10h3M3.6 3.6l2.1 2.1M14.3 14.3l2.1 2.1M3.6 16.4l2.1-2.1M14.3 5.7l2.1-2.1" stroke="currentColor" stroke-width="1.6"/>',
+    fx: '<text x="10" y="14.5" text-anchor="middle" font-size="12" font-style="italic" font-family="Georgia,serif" fill="currentColor">fx</text>',
     cad: '<path d="M3 17L17 3M3 3h6M3 3v6M17 17h-6M17 17v-6" stroke="currentColor" stroke-width="1.8" fill="none"/>',
     auto: '<rect x="3" y="3" width="5" height="5" fill="currentColor"/><rect x="12" y="12" width="5" height="5" fill="currentColor"/><path d="M8 8l4 4" stroke="currentColor"/>',
   };
@@ -50,7 +51,7 @@
         ['Beam ▸ Add beam', () => app.setTool('beam'), 'B'], ['Column ▸ Add column', () => app.setTool('column'), 'C'], ['Slab ▸ Add slab', () => app.setTool('slab'), 'S'], '-',
         ['Auto columns at beam ends', () => app.autoColumns()], ['Auto slabs in all panels', () => app.autoSlabs()],
       ]],
-      ['Setting', [['Design code & materials…', () => settingsDialog(app)], ['Default sizes & loads…', () => settingsDialog(app, 'defaults')]]],
+      ['Setting', [['Design code & materials…', () => settingsDialog(app)], ['Default sizes & loads…', () => settingsDialog(app, 'defaults')], ['Edit formulas…', () => formulaDialog(app)]]],
       ['Analysis', [['Analyse & design all', () => app.runAnalysis(), 'F5']]],
       ['Design Result', [
         ['Results tables', () => app.setView('results')], ['Beam detail (selected beam)', () => app.detailSelected()], ['Calculation report', () => app.openReport()],
@@ -109,6 +110,7 @@
       'floor',
       '-',
       ['cmd', 'settings', 'Code', 'Design code & materials', () => settingsDialog(app)],
+      ['cmd', 'fx', 'Formulas', 'Edit design formulas manually (special cases)', () => formulaDialog(app)],
       ['run', 'run', 'Analyse & Design', 'Run analysis and design (F5)', () => app.runAnalysis()],
       ['cmd', 'report', 'Report', 'Printable calculation report', () => app.openReport()],
       ['cmd', 'cad', 'DXF', 'Export drawings to AutoCAD (DXF)', () => dxfDialog(app)],
@@ -460,6 +462,67 @@
     if (focus) setTimeout(() => $('#' + focus, m.el).scrollIntoView(), 0);
   }
 
+  /** Formula editor: view and override the formulas used in analysis and design. */
+  function formulaDialog(app) {
+    const F = SQ.formula, p = app.project, st = p.settings;
+    const code = st.code === 'EC2' ? 'EC2' : 'BS8110';
+    const saved = (st.formulas && st.formulas[code]) || {};
+    const list = F.CATALOG.filter((f) => !f.codes || f.codes.includes(code));
+    let lastGroup = '';
+    const rows = list.map((f) => {
+      const val = saved[f.key] !== undefined && saved[f.key] !== '' ? saved[f.key] : F.defaultFor(f.key, code);
+      let head = '';
+      if (f.group !== lastGroup) { lastGroup = f.group; head = `<tr class="fx-group"><td colspan="3">${esc(f.group)}</td></tr>`; }
+      const vars = f.vars.map((v) => `<b>${esc(v.name)}</b> = ${esc(v.desc)}${v.unit ? ` (${esc(v.unit)})` : ''}`).join(' · ') || 'no variables – enter a number';
+      return `${head}<tr data-key="${f.key}">
+        <td style="width:30%">${esc(f.label)}${f.unit ? ` <span class="fx-vars">[${esc(f.unit)}]</span>` : ''}</td>
+        <td><input class="fx" spellcheck="false" value="${esc(val)}"><div class="fx-vars">${vars}</div><div class="fx-msg"></div>
+          <div class="fx-vars">Code default: <code>${esc(F.defaultFor(f.key, code))}</code></div></td>
+        <td style="width:60px"><button class="btn fx-reset" title="Reset to the code default">Reset</button></td></tr>`;
+    }).join('');
+    const body = `<p style="margin-top:0;color:#93a0b4">Formulas for <b>${code === 'EC2' ? 'Eurocode 2' : 'BS 8110'}</b>. Change a formula for a special case; the report lists every formula used and marks the changed ones.
+      Allowed: + − × / ^, brackets, numbers and the functions ${Object.keys(F.FUNCS).join(', ')}. Use * for multiply (e.g. <code>1.4*Gk + 1.6*Qk</code>).</p>
+      <p class="pill warn" style="display:inline-block">Custom formulas are your responsibility. Check them against the code before use.</p>
+      <table class="fx-table">${rows}</table>`;
+    const check = (tr) => {
+      const key = tr.dataset.key, inp = $('.fx', tr), msg = $('.fx-msg', tr);
+      const expr = inp.value.trim();
+      const err = expr ? F.validate(key, expr) : 'Enter a formula';
+      inp.classList.toggle('bad', !!err);
+      inp.classList.toggle('custom', !err && expr !== F.defaultFor(key, code));
+      if (err) { msg.className = 'fx-msg fx-err'; msg.textContent = err; }
+      else {
+        const v = F.preview(key, expr);
+        msg.className = 'fx-msg fx-ok';
+        msg.textContent = isFinite(v) ? `OK – example result with typical values: ${+v.toPrecision(4)}` : 'OK';
+      }
+      return !err;
+    };
+    const m = modal('Edit formulas', body, [
+      ['Reset all to code', (el) => { el.querySelectorAll('tr[data-key]').forEach((tr) => { $('.fx', tr).value = F.defaultFor(tr.dataset.key, code); check(tr); }); return false; }],
+      ['Cancel', null],
+      ['Apply', (el) => {
+        const trs = [...el.querySelectorAll('tr[data-key]')];
+        if (!trs.every(check)) { toast('Fix the formulas marked in red first'); return false; }
+        const out = {};
+        for (const tr of trs) {
+          const expr = $('.fx', tr).value.trim();
+          if (expr !== F.defaultFor(tr.dataset.key, code)) out[tr.dataset.key] = expr;
+        }
+        app.checkpoint();
+        st.formulas = Object.assign({}, st.formulas, { [code]: out });
+        app.changed();
+        const n = Object.keys(out).length;
+        toast(n ? `${n} custom formula(s) saved – re-run analysis (F5)` : 'All formulas use the code defaults – re-run analysis (F5)');
+      }, true],
+    ], { width: 860 });
+    m.el.querySelectorAll('tr[data-key]').forEach((tr) => {
+      check(tr);
+      $('.fx', tr).addEventListener('input', () => check(tr));
+      $('.fx-reset', tr).onclick = () => { $('.fx', tr).value = F.defaultFor(tr.dataset.key, code); check(tr); };
+    });
+  }
+
   function copyFloorDialog(app) {
     const p = app.project;
     const others = p.floors.filter((f) => f.id !== app.floorId);
@@ -534,5 +597,5 @@
       <p style="color:#e7a33e">Results are for preliminary design and learning. All output must be checked by a qualified structural engineer.</p></div>`, [['Close', null, true]]);
   }
 
-  SQ.ui = { buildMenus, buildToolbar, syncToolbar, renderExplorer, renderProps, modal, confirmBox, toast, gridDialog, floorsDialog, settingsDialog, copyFloorDialog, dxfDialog, helpDialog, aboutDialog, esc };
+  SQ.ui = { buildMenus, buildToolbar, syncToolbar, renderExplorer, renderProps, modal, confirmBox, toast, gridDialog, floorsDialog, settingsDialog, formulaDialog, copyFloorDialog, dxfDialog, helpDialog, aboutDialog, esc };
 })(typeof window !== 'undefined' ? window : globalThis);

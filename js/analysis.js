@@ -23,8 +23,9 @@
     const wx = slab.x2 - slab.x1, wy = slab.y2 - slab.y1;
     const lx = Math.min(wx, wy), ly = Math.max(wx, wy);
     const twoWay = ly / lx <= 2;
-    const nG = (slab.thk / 1000) * settings.concreteDensity + (+slab.finish || 0);
-    const nQ = +slab.live || 0;
+    const F = SQ.formula;
+    const nG = F.calc('slabDead', { thk: slab.thk / 1000, density: settings.concreteDensity, finish: +slab.finish || 0 });
+    const nQ = F.calc('slabLive', { live: +slab.live || 0 });
     return { lx, ly, twoWay, nG, nQ, spanDir: wx <= wy ? 'x' : 'y' };
   }
 
@@ -60,7 +61,7 @@
   }
 
   /** Apply one slab edge to all collinear beams. Returns covered length (mm). */
-  function applyEdgeToBeams(edge, n, cat, beams, loads, src) {
+  function applyEdgeToBeams(edge, n, cat, beams, loads, src, calc) {
     let covered = 0;
     for (const bm of beams) {
       const L = M.beamLength(bm);
@@ -83,7 +84,7 @@
         const wa = n * evalProfile(edge.profile, (a - sA) * sign);
         const wb = n * evalProfile(edge.profile, (b - sA) * sign);
         if (wa === 0 && wb === 0) continue;
-        loads.get(bm.id).dist.push({ a, b, wa, wb, cat, src });
+        loads.get(bm.id).dist.push({ a, b, wa, wb, cat, src, calc });
       }
     }
     return covered;
@@ -349,13 +350,13 @@
     const all = (val) => new Array(nr).fill(val);
     combos.push({ name: 'All spans max', g: all(fac.gMax), q: all(fac.q) });
     if (nr > 1) {
-      combos.push({ name: 'Odd spans loaded', g: regions.map((_, i) => (i % 2 === 0 ? fac.gMax : fac.gMin)), q: regions.map((_, i) => (i % 2 === 0 ? fac.q : 0)) });
-      combos.push({ name: 'Even spans loaded', g: regions.map((_, i) => (i % 2 === 1 ? fac.gMax : fac.gMin)), q: regions.map((_, i) => (i % 2 === 1 ? fac.q : 0)) });
+      combos.push({ name: 'Odd spans loaded', g: regions.map((_, i) => (i % 2 === 0 ? fac.gMax : fac.gMin)), q: regions.map((_, i) => (i % 2 === 0 ? fac.q : fac.qMin || 0)) });
+      combos.push({ name: 'Even spans loaded', g: regions.map((_, i) => (i % 2 === 1 ? fac.gMax : fac.gMin)), q: regions.map((_, i) => (i % 2 === 1 ? fac.q : fac.qMin || 0)) });
       for (let k = 0; k < nr - 1; k++) {
         combos.push({
           name: `Adjacent spans ${k + 1}-${k + 2} loaded`,
           g: regions.map((_, i) => (i === k || i === k + 1 ? fac.gMax : fac.gMin)),
-          q: regions.map((_, i) => (i === k || i === k + 1 ? fac.q : 0)),
+          q: regions.map((_, i) => (i === k || i === k + 1 ? fac.q : fac.qMin || 0)),
         });
       }
     }
@@ -388,7 +389,7 @@
     const RG = sup.map((_, s) => G.reduce((t, c) => t + c.R[s], 0));
     const RQ = sup.map((_, s) => Q.reduce((t, c) => t + c.R[s], 0));
     const vSLS = new Float64Array(N);
-    for (let i = 0; i < N; i++) for (let r = 0; r < nr; r++) vSLS[i] += G[r].v[i] + Q[r].v[i];
+    for (let i = 0; i < N; i++) for (let r = 0; r < nr; r++) vSLS[i] += (fac.slsG ?? 1) * G[r].v[i] + (fac.slsQ ?? 1) * Q[r].v[i];
 
     // per-region design values
     for (let r = 0; r < nr; r++) {
@@ -420,7 +421,8 @@
   // ---------------------------------------------------------------- project analysis
   function analyseProject(project) {
     const st = project.settings;
-    const fac = FACTORS[st.code] || FACTORS.BS8110;
+    const F = SQ.formula;
+    const fac = F.factors(project); // derived from the (editable) combination formulas
     const grade = M.GRADES.find((g) => g.name === st.grade) || M.GRADES[1];
     const out = {
       code: st.code, factors: fac, time: new Date().toISOString(),
@@ -440,15 +442,17 @@
       // beam self weight, walls and extra UDLs
       for (const b of beams) {
         const L = M.beamLength(b);
-        const sw = (b.b / 1000) * (b.h / 1000) * st.concreteDensity;
+        const swVars = { b: b.b / 1000, h: b.h / 1000, density: st.concreteDensity };
+        const sw = F.calc('selfWeight', swVars);
         const l = loads.get(b.id).dist;
-        l.push({ a: 0, b: L, wa: sw, wb: sw, cat: 'G', src: 'self weight' });
+        l.push({ a: 0, b: L, wa: sw, wb: sw, cat: 'G', src: 'beam self weight', calc: F.explain('selfWeight', swVars) + ' kN/m' });
         if (+b.wallHeight > 0) {
-          const w = +b.wallHeight * st.wallLoad;
-          l.push({ a: 0, b: L, wa: w, wb: w, cat: 'G', src: 'brick wall' });
+          const wVars = { height: +b.wallHeight, unitLoad: st.wallLoad };
+          const w = F.calc('wallLoad', wVars);
+          l.push({ a: 0, b: L, wa: w, wb: w, cat: 'G', src: 'brick wall', calc: F.explain('wallLoad', wVars) + ' kN/m' });
         }
-        if (+b.udlG) l.push({ a: 0, b: L, wa: +b.udlG, wb: +b.udlG, cat: 'G', src: 'extra dead' });
-        if (+b.udlQ) l.push({ a: 0, b: L, wa: +b.udlQ, wb: +b.udlQ, cat: 'Q', src: 'extra live' });
+        if (+b.udlG) l.push({ a: 0, b: L, wa: +b.udlG, wb: +b.udlG, cat: 'G', src: 'extra dead UDL', calc: `entered on beam = ${(+b.udlG).toFixed(2)} kN/m` });
+        if (+b.udlQ) l.push({ a: 0, b: L, wa: +b.udlQ, wb: +b.udlQ, cat: 'Q', src: 'extra live UDL', calc: `entered on beam = ${(+b.udlQ).toFixed(2)} kN/m` });
       }
 
       // slabs
@@ -458,8 +462,11 @@
         let uncovered = 0;
         const lab = M.label(project, s);
         for (const e of edges) {
-          const cov = applyEdgeToBeams(e, info.nG, 'G', beams, loads, lab);
-          applyEdgeToBeams(e, info.nQ, 'Q', beams, loads, lab);
+          const shape = !info.twoWay ? 'uniform (one-way)' : Math.abs(e.len - info.lx) < M.TOL ? 'triangular (two-way, short edge)' : 'trapezoidal (two-way, long edge)';
+          const lxm = info.lx / 1000;
+          const why = (n, nm) => `slab ${lab}: ${nm} = ${n.toFixed(2)} kN/m², lx = ${lxm.toFixed(2)} m, ${shape}, peak = ${nm}·lx/2 = ${n.toFixed(2)}×${lxm.toFixed(2)}/2 = ${((n * lxm) / 2).toFixed(2)} kN/m`;
+          const cov = applyEdgeToBeams(e, info.nG, 'G', beams, loads, `slab ${lab}`, why(info.nG, 'Gk'));
+          applyEdgeToBeams(e, info.nQ, 'Q', beams, loads, `slab ${lab}`, why(info.nQ, 'Qk'));
           uncovered += Math.max(0, e.len - cov);
         }
         if (uncovered > 10) out.warnings.push(`${floor.name}: slab ${lab} has ${Math.round(uncovered)} mm of loaded edge with no beam below – that load is lost.`);
@@ -477,8 +484,8 @@
           if (!target || (s > TOL && s < M.beamLength(b) - TOL)) { target = b; sBest = s; }
         }
         if (target) {
-          loads.get(target.id).points.push({ s: sBest, P: c.G, cat: 'G', src: `column ${c.label} above` });
-          loads.get(target.id).points.push({ s: sBest, P: c.Q, cat: 'Q', src: `column ${c.label} above` });
+          loads.get(target.id).points.push({ s: sBest, P: c.G, cat: 'G', src: `column ${c.label} above`, calc: 'dead load carried down the column above' });
+          loads.get(target.id).points.push({ s: sBest, P: c.Q, cat: 'Q', src: `column ${c.label} above`, calc: 'live load carried down the column above' });
           out.warnings.push(`${floor.name}: column ${c.label} from the floor above lands on beam ${M.label(project, target)} (transfer beam).`);
         } else out.errors.push(`${floor.name}: column ${c.label} from the floor above has nothing under it at ${M.gridRef(project, c)}.`);
       }
@@ -514,8 +521,8 @@
           } else {
             const carrier = beams.find((x) => x.id === s.ref);
             const sc = M.pointOnBeam(s.s === 0 ? b.p1 : s.s >= L - TOL ? b.p2 : pointAlong(b, s.s), carrier);
-            loads.get(s.ref).points.push({ s: sc, P: s.RG, cat: 'G', src: `beam ${M.label(project, b)}` });
-            loads.get(s.ref).points.push({ s: sc, P: s.RQ, cat: 'Q', src: `beam ${M.label(project, b)}` });
+            loads.get(s.ref).points.push({ s: sc, P: s.RG, cat: 'G', src: `beam ${M.label(project, b)}`, calc: `dead load reaction of ${M.label(project, b)} at this point` });
+            loads.get(s.ref).points.push({ s: sc, P: s.RQ, cat: 'Q', src: `beam ${M.label(project, b)}`, calc: `live load reaction of ${M.label(project, b)} at this point` });
           }
         }
         out.beams[id] = res;
@@ -526,7 +533,7 @@
       carry = columns.map((c) => {
         const cl = colLoads.get(c.id);
         const above = fromAbove.get(c.id) || { G: 0, Q: 0 };
-        const sw = (c.b / 1000) * (c.h / 1000) * hCol * st.concreteDensity;
+        const sw = F.calc('selfWeight', { b: c.b / 1000, h: c.h / 1000, density: st.concreteDensity }) * hCol;
         const G = cl.G + above.G + sw, Q = cl.Q + above.Q;
         if (cl.G === 0 && !fromAbove.has(c.id)) out.warnings.push(`${floor.name}: column ${M.label(project, c)} carries no beams.`);
         out.columns[c.id] = { floorId: floor.id, height: hCol, G, Q, floorG: cl.G, floorQ: cl.Q, selfWeight: sw, N: fac.gMax * G + fac.q * Q };
@@ -536,12 +543,13 @@
 
     // foundations under the lowest columns
     for (const c of carry) {
-      const P = c.G + c.Q;
-      const area = (1.1 * P) / st.bearing;
+      const P = fac.slsG * c.G + fac.slsQ * c.Q;
+      const area = F.calc('footingArea', { P, q: st.bearing });
       const side = Math.max(0.8, Math.ceil(Math.sqrt(area) * 10) / 10);
       out.foundations.push({ colId: c.colId, label: c.label, x: c.x, y: c.y, G: c.G, Q: c.Q, service: P, ult: fac.gMax * c.G + fac.q * c.Q, area, side });
     }
     out.grade = grade;
+    out.customFormulas = F.CATALOG.filter((f) => F.isCustom(f.key)).map((f) => f.key);
     return out;
   }
 

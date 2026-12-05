@@ -55,7 +55,7 @@
         <div class="card"><div class="v" style="color:#6fe08a">${s.ok}</div><div class="l">Pass</div></div>
         <div class="card"><div class="v" style="color:${s.fail ? '#ff8f88' : '#6fe08a'}">${s.fail}</div><div class="l">Fail / error</div></div>
         <div class="card"><div class="v">${esc(p.settings.grade)}</div><div class="l">${codeName(an.code)}</div></div>
-        <div class="card"><div class="v">${an.factors.gMax}G + ${an.factors.q}Q</div><div class="l">ULS combination (pattern loaded)</div></div>
+        <div class="card"><div class="v">${esc(an.factors.ulsText)}</div><div class="l">ULS combination (pattern loaded)${an.customFormulas.length ? ` · ${an.customFormulas.length} custom formula(s)` : ''}</div></div>
       </div>
       <div><button class="btn" id="btn-report">Open printable report</button></div>`;
     if (an.errors.length || an.warnings.length) {
@@ -72,12 +72,12 @@
       }
       const cols = M.onFloor(p.columns, f.id).sort((a, b) => a.mark - b.mark);
       if (cols.length) {
-        h += `<table class="rt"><tr><th>Column (below ${esc(f.name)})</th><th>Location</th><th>Size</th><th>Height (m)</th><th>Gk kN</th><th>Qk kN</th><th>N ULS kN</th><th>As req mm²</th><th>Main bars</th><th>Links</th><th>Status</th></tr>
+        h += `<table class="rt"><tr><th>Column (below ${esc(f.name)})</th><th>Location</th><th>Size</th><th>Height (m)</th><th>Dead load Gk (kN)</th><th>Live load Qk (kN)</th><th>N ULS kN</th><th>As req mm²</th><th>Main bars</th><th>Links</th><th>Status</th></tr>
         ${cols.map((c) => { const d = an.design.columns[c.id]; if (!d) return ''; return `<tr><td>${M.label(p, c)}</td><td>${M.gridRef(p, c)}</td><td>${c.b}x${c.h}</td><td class="num">${d.height.toFixed(2)}</td><td class="num">${f1(d.G)}</td><td class="num">${f1(d.Q)}</td><td class="num">${f1(d.N)}</td><td class="num">${f0(Math.max(d.Areq, d.Amin))}</td><td>${d.bars.text}</td><td>${d.links}</td><td>${pill(d.ok)}${d.notes.map((n) => `<div class="msgs">${esc(n)}</div>`).join('')}</td></tr>`; }).join('')}</table>`;
       }
     }
     h += `<h3>Foundation reactions &amp; pad footing sizes (allowable bearing ${p.settings.bearing} kPa)</h3>
-      <table class="rt"><tr><th>Column</th><th>Location</th><th>Gk kN</th><th>Qk kN</th><th>Service kN</th><th>ULS kN</th><th>Area req m²</th><th>Pad size</th></tr>
+      <table class="rt"><tr><th>Column</th><th>Location</th><th>Dead load Gk (kN)</th><th>Live load Qk (kN)</th><th>Service kN</th><th>ULS kN</th><th>Area req m²</th><th>Pad size</th></tr>
       ${an.foundations.map((f) => `<tr><td>${esc(f.label)}</td><td>${M.gridRef(p, f)}</td><td class="num">${f1(f.G)}</td><td class="num">${f1(f.Q)}</td><td class="num">${f1(f.service)}</td><td class="num">${f1(f.ult)}</td><td class="num">${f.area.toFixed(2)}</td><td>${f.side.toFixed(1)} × ${f.side.toFixed(1)} m</td></tr>`).join('')}</table>
       <p style="color:#93a0b4">Results are for preliminary design. All output must be checked and certified by a qualified structural engineer.</p></div>`;
     el.innerHTML = h;
@@ -209,21 +209,61 @@
       <h4 style="margin:12px 0 6px">Beam sections (cut marks shown on the elevation)</h4>
       <div class="row">${sectionsRow(p, beam, des, res)}</div>`;
     h += `${spanCalcTable(des, app.analysis.code)}
-      <h4 style="margin:12px 0 4px">Loads on this beam (characteristic)</h4>${loadTable(res)}</div>`;
+      <h4 style="margin:12px 0 4px">Loads on this beam – dead load (Gk) and live load (Qk)</h4>${loadTable(res, app.analysis.factors)}</div>`;
     return h;
   }
 
   function spanCalcTable(des, code) {
-    const kp = code === 'EC2' ? "K' = 0.167" : "K' = 0.156";
-    return `<table class="rt" style="margin-top:10px"><tr><th>Span</th><th>Position</th><th>M kNm</th><th>K (${kp})</th><th>z mm</th><th>As req mm²</th><th>Bars (As prov)</th><th>V kN</th><th>v N/mm²</th><th>v<sub>c</sub> N/mm²</th><th>Links</th><th>L/d (allow)</th></tr>
-      ${des.spans.map((s) => [['Left support', s.topL, s.shearL], ['Midspan', s.bot, null], ['Right support', s.topR, s.shearR]].map(([pos, f, sh], k) => `<tr>${k === 0 ? `<td rowspan="3">${s.index}<br>d = ${Math.round(des.d)}</td>` : ''}<td>${pos}</td><td class="num">${f1(f.M)}</td><td class="num">${f.K.toFixed(3)}</td><td class="num">${f0(f.z)}</td><td class="num">${f0(f.req)}</td><td>${f.bars.text} (${f0(f.bars.area)})</td><td class="num">${sh ? f1(sh.V) : ''}</td><td class="num">${sh ? sh.v.toFixed(2) : ''}</td><td class="num">${sh ? sh.vc.toFixed(2) : ''}</td><td>${sh ? sh.links.text : ''}</td>${k === 0 ? `<td rowspan="3" class="num">${f1(s.defl.ratio)}<br>(${f1(s.defl.allow)})</td>` : ''}</tr>`).join('')).join('')}</table>`;
+    const kp = `K' = ${+SQ.formula.calc('Klimit', {}).toFixed(3)}`;
+    return `<table class="rt" style="margin-top:10px"><tr><th>Span</th><th>Position</th><th>M kNm</th><th>K (${kp})</th><th>z mm</th><th>As req mm²</th><th>Bars (As prov)</th><th>V kN</th><th>f<sub>v</sub> N/mm²</th><th>f<sub>vc</sub> N/mm²</th><th>Links</th><th>L/d (allow)</th></tr>
+      ${des.spans.map((s) => [['Left support', s.topL, s.shearL], ['Midspan', s.bot, null], ['Right support', s.topR, s.shearR]].map(([pos, f, sh], k) => `<tr>${k === 0 ? `<td rowspan="3">${s.index}<br>d = ${Math.round(des.d)}</td>` : ''}<td>${pos}</td><td class="num">${f1(f.M)}</td><td class="num">${f.K.toFixed(3)}</td><td class="num">${f0(f.z)}</td><td class="num">${f0(f.req)}</td><td>${f.bars.text} (${f0(f.bars.area)})</td><td class="num">${sh ? f1(sh.V) : ''}</td><td class="num">${sh ? sh.fv.toFixed(2) : ''}</td><td class="num">${sh ? sh.fvc.toFixed(2) : ''}</td><td>${sh ? sh.links.text : ''}</td>${k === 0 ? `<td rowspan="3" class="num">${f1(s.defl.ratio)}<br>(${f1(s.defl.allow)})</td>` : ''}</tr>`).join('')).join('')}</table>`;
   }
 
-  function loadTable(res) {
-    const rows = [];
-    for (const d of res.loads.dist) rows.push(`<tr><td>${d.cat}</td><td>${esc(d.src)}</td><td>Distributed</td><td class="num">${(d.a / 1000).toFixed(2)} – ${(d.b / 1000).toFixed(2)} m</td><td class="num">${d.wa.toFixed(2)} → ${d.wb.toFixed(2)} kN/m</td></tr>`);
-    for (const pl of res.loads.points) if (Math.abs(pl.P) > 1e-6) rows.push(`<tr><td>${pl.cat}</td><td>${esc(pl.src)}</td><td>Point</td><td class="num">${(pl.s / 1000).toFixed(2)} m</td><td class="num">${pl.P.toFixed(2)} kN</td></tr>`);
-    return `<table class="rt"><tr><th>Case</th><th>Source</th><th>Type</th><th>Position</th><th>Value</th></tr>${rows.join('')}</table>`;
+  /** Loads on a beam grouped into Dead load (Gk) and Live load (Qk), with the calculation behind each. */
+  function loadTable(res, factors) {
+    const groups = { G: { title: 'Dead load (Gk)', rows: [], total: 0 }, Q: { title: 'Live load (Qk)', rows: [], total: 0 } };
+    // merge the pieces of one source (a slab edge is split into several segments)
+    const bySrc = new Map();
+    for (const d of res.loads.dist) {
+      const k = `${d.cat}|${d.src}|${d.calc || ''}`;
+      const e = bySrc.get(k) || { cat: d.cat, src: d.src, calc: d.calc, a: Infinity, b: -Infinity, peak: 0, total: 0 };
+      e.a = Math.min(e.a, d.a); e.b = Math.max(e.b, d.b);
+      e.peak = Math.max(e.peak, d.wa, d.wb);
+      e.total += ((d.wa + d.wb) / 2) * ((d.b - d.a) / 1000);
+      bySrc.set(k, e);
+    }
+    for (const e of bySrc.values()) {
+      if (!groups[e.cat]) continue;
+      groups[e.cat].rows.push(`<tr><td>${esc(e.src)}</td><td>Distributed</td><td class="num">${(e.a / 1000).toFixed(2)} – ${(e.b / 1000).toFixed(2)} m</td><td class="num">${e.peak.toFixed(2)} kN/m</td><td class="num">${e.total.toFixed(2)}</td><td class="calc">${esc(e.calc || '')}</td></tr>`);
+      groups[e.cat].total += e.total;
+    }
+    for (const pl of res.loads.points) {
+      if (Math.abs(pl.P) < 1e-6 || !groups[pl.cat]) continue;
+      groups[pl.cat].rows.push(`<tr><td>${esc(pl.src)}</td><td>Point</td><td class="num">${(pl.s / 1000).toFixed(2)} m</td><td class="num">${pl.P.toFixed(2)} kN</td><td class="num">${pl.P.toFixed(2)}</td><td class="calc">${esc(pl.calc || '')}</td></tr>`);
+      groups[pl.cat].total += pl.P;
+    }
+    let h = '<table class="rt loads"><tr><th>Load</th><th>Type</th><th>Position</th><th>Intensity (max)</th><th>Total kN</th><th>Calculation</th></tr>';
+    for (const g of [groups.G, groups.Q]) {
+      h += `<tr class="grp"><td colspan="6"><b>${g.title}</b></td></tr>${g.rows.join('') || '<tr><td colspan="6">none</td></tr>'}`;
+      h += `<tr class="sum"><td colspan="4">Total ${g.title}</td><td class="num"><b>${g.total.toFixed(2)}</b></td><td></td></tr>`;
+    }
+    if (factors) {
+      const ult = factors.gMax * groups.G.total + factors.q * groups.Q.total;
+      h += `<tr class="sum"><td colspan="4">Total ultimate load = ${esc(factors.ulsText)} = ${factors.gMax} × ${groups.G.total.toFixed(2)} + ${factors.q} × ${groups.Q.total.toFixed(2)}</td><td class="num"><b>${ult.toFixed(2)}</b></td><td class="calc">All spans loaded. Pattern loading uses ${esc(factors.minText)} on unloaded spans.</td></tr>`;
+    }
+    return h + '</table>';
+  }
+
+  /** Every formula in use, flagging those the user changed. */
+  function formulaTable(project) {
+    const F = SQ.formula;
+    F.use(project);
+    const code = project.settings.code === 'EC2' ? 'EC2' : 'BS8110';
+    const rows = F.CATALOG.filter((f) => !f.codes || f.codes.includes(code)).map((f) => {
+      const custom = F.isCustom(f.key);
+      return `<tr><td>${esc(f.group)}</td><td>${esc(f.label)}${f.unit ? ` (${esc(f.unit)})` : ''}</td><td><code>${esc(F.exprFor(f.key))}</code>${custom ? ` <span class="bad">USER-MODIFIED</span><br><small>Code default: <code>${esc(F.defaultFor(f.key, code))}</code></small>` : ''}</td></tr>`;
+    });
+    return `<table><tr><th>Group</th><th>Quantity</th><th>Formula used</th></tr>${rows.join('')}</table>`;
   }
 
   // ---------------------------------------------------------- report
@@ -237,10 +277,14 @@
       <table><tr><th>Concrete</th><td>${esc(st.grade)} (f<sub>cu</sub> = ${an.grade.fcu}, f<sub>ck</sub> = ${an.grade.fck} N/mm²), density ${st.concreteDensity} kN/m³</td></tr>
       <tr><th>Reinforcement</th><td>Main f<sub>y</sub> = ${st.fy} N/mm², links f<sub>yv</sub> = ${st.fyv} N/mm²</td></tr>
       <tr><th>Cover / links</th><td>${st.cover} mm nominal cover, ${st.linkDia} mm links</td></tr>
-      <tr><th>Load factors (ULS)</th><td>${an.factors.gMax} Gk + ${an.factors.q} Qk, minimum ${an.factors.gMin} Gk on unloaded spans (pattern loading)</td></tr>
+      <tr><th>Load combinations</th><td>Ultimate, loaded span: <b>${esc(an.factors.ulsText)}</b><br>Ultimate, unloaded span (pattern loading): <b>${esc(an.factors.minText)}</b><br>Service: <b>${esc(an.factors.slsText)}</b><br>Gk = dead (permanent) load, Qk = live (imposed) load</td></tr>
       <tr><th>Brick wall load</th><td>${st.wallLoad} kN/m² of wall height</td></tr>
       <tr><th>Slab load distribution</th><td>45° yield-line (two-way, l<sub>y</sub>/l<sub>x</sub> ≤ 2) or to long edges (one-way)</td></tr>
       <tr><th>Soil bearing</th><td>${st.bearing} kPa allowable</td></tr></table>
+      <h3>Formulas used in this calculation</h3>
+      ${an.customFormulas.length ? `<p class="bad">${an.customFormulas.length} formula(s) were changed by the user from the code default. Check them.</p>` : '<p class="meta">All formulas are the code defaults.</p>'}
+      ${formulaTable(p)}
+      <p class="meta">Shear symbols: f<sub>v</sub> = V/(b·d) design shear stress, f<sub>vc</sub> = concrete shear stress, f<sub>v,max</sub> = maximum shear stress (N/mm²).</p>
       <h2>2. Floors</h2><table><tr><th>Floor</th><th>Beam prefix</th><th>Level (m)</th><th>Beams</th><th>Columns</th><th>Slabs</th></tr>
       ${floors.map((f) => `<tr><td>${esc(f.name)}</td><td>${esc(f.beamPrefix)}</td><td>${(+f.level).toFixed(2)}</td><td>${M.onFloor(p.beams, f.id).length}</td><td>${M.onFloor(p.columns, f.id).length}</td><td>${M.onFloor(p.slabs, f.id).length}</td></tr>`).join('')}</table>`;
     if (an.errors.length || an.warnings.length) body += `<h2>Messages</h2><ul>${[...an.errors, ...an.warnings].map((m) => `<li>${esc(m)}</li>`).join('')}</ul>`;
@@ -255,24 +299,25 @@
         if (!res || res.error || !des) { body += `<p class="bad">${esc((res && res.error) || 'Not analysed')}</p>`; continue; }
         body += beamDetailSVG(p, b, res, des, 760).replace(/fill="#d8dee9"/g, 'fill="#222"').replace(/#bfe9e3/g, '#124').replace(/#0d1219/g, '#fff').replace(/#2a3341/g, '#e8edf2');
         body += `<div class="secrow">${sectionsRow(p, b, des, res, { ink: '#222', concrete: '#eef1f4', link: '#0a7d70', topColor: '#c0392b', botColor: '#1f5fbf', muted: '#666' })}</div>`;
+        body += `<h4>Loads – dead load (Gk) and live load (Qk)</h4>${loadTable(res, an.factors)}<h4>Design</h4>`;
         body += spanCalcTable(des, an.code);
         const notes = des.spans.flatMap((s) => s.notes);
         if (notes.length) body += `<ul>${notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>`;
       }
     }
-    body += `<h2>${sec++}. Slab design</h2><table><tr><th>Slab</th><th>h</th><th>lx×ly m</th><th>Type</th><th>Gk/Qk kN/m²</th><th>n</th><th>αsx/αsy</th><th>msx/msy kNm/m</th><th>As req x/y</th><th>Bars x/y</th><th>L/d (allow)</th><th></th></tr>`;
+    body += `<h2>${sec++}. Slab design</h2><table><tr><th>Slab</th><th>h</th><th>lx×ly m</th><th>Type</th><th>Dead Gk kN/m²</th><th>Live Qk kN/m²</th><th>n = ${esc(an.factors.ulsText)} kN/m²</th><th>αsx/αsy</th><th>msx/msy kNm/m</th><th>As req x/y</th><th>Bars x/y</th><th>L/d (allow)</th><th></th></tr>`;
     for (const s of p.slabs) {
       const d = an.design.slabs[s.id];
       if (!d) continue;
-      body += `<tr><td>${M.label(p, s)}</td><td>${s.thk}</td><td>${(d.lx / 1000).toFixed(2)}×${(d.ly / 1000).toFixed(2)}</td><td>${d.twoWay ? '2-way' : '1-way'}</td><td>${d.nG.toFixed(2)}/${d.nQ.toFixed(2)}</td><td>${d.n.toFixed(2)}</td><td>${d.ax.toFixed(3)}/${d.ay.toFixed(3)}</td><td>${d.msx.toFixed(1)}/${d.msy.toFixed(1)}</td><td>${f0(d.short.req)}/${f0(d.long.req)}</td><td>${d.short.bars.text} / ${d.long.bars.text}</td><td>${d.defl.ratio.toFixed(1)} (${d.defl.allow.toFixed(1)})</td><td>${d.ok ? 'OK' : 'FAIL'}</td></tr>`;
+      body += `<tr><td>${M.label(p, s)}</td><td>${s.thk}</td><td>${(d.lx / 1000).toFixed(2)}×${(d.ly / 1000).toFixed(2)}</td><td>${d.twoWay ? '2-way' : '1-way'}</td><td>${d.nG.toFixed(2)}</td><td>${d.nQ.toFixed(2)}</td><td>${d.n.toFixed(2)}</td><td>${d.ax.toFixed(3)}/${d.ay.toFixed(3)}</td><td>${d.msx.toFixed(1)}/${d.msy.toFixed(1)}</td><td>${f0(d.short.req)}/${f0(d.long.req)}</td><td>${d.short.bars.text} / ${d.long.bars.text}</td><td>${d.defl.ratio.toFixed(1)} (${d.defl.allow.toFixed(1)})</td><td>${d.ok ? 'OK' : 'FAIL'}</td></tr>`;
     }
-    body += `</table><h2>${sec++}. Column design (axial, braced)</h2><table><tr><th>Floor</th><th>Column</th><th>Location</th><th>Size</th><th>H m</th><th>Gk</th><th>Qk</th><th>N ULS kN</th><th>As req</th><th>Bars</th><th>Links</th><th>Slenderness</th><th></th></tr>`;
+    body += `</table><h2>${sec++}. Column design (axial, braced)</h2><table><tr><th>Floor</th><th>Column</th><th>Location</th><th>Size</th><th>H m</th><th>Dead load Gk (kN)</th><th>Live load Qk (kN)</th><th>N ULS kN</th><th>As req</th><th>Bars</th><th>Links</th><th>Slenderness</th><th></th></tr>`;
     for (const f of floors) for (const c of M.onFloor(p.columns, f.id).sort((a, b) => a.mark - b.mark)) {
       const d = an.design.columns[c.id];
       if (!d) continue;
       body += `<tr><td>${esc(f.name)}</td><td>${M.label(p, c)}</td><td>${M.gridRef(p, c)}</td><td>${c.b}x${c.h}</td><td>${d.height.toFixed(2)}</td><td>${f1(d.G)}</td><td>${f1(d.Q)}</td><td>${f1(d.N)}</td><td>${f0(Math.max(d.Areq, d.Amin))}</td><td>${d.bars.text}</td><td>${d.links}</td><td>${d.slenderness.toFixed(1)} / ${d.slenderLimit}</td><td>${d.ok ? 'OK' : 'FAIL'}</td></tr>`;
     }
-    body += `</table><h2>${sec++}. Foundation reactions</h2><table><tr><th>Column</th><th>Location</th><th>Gk kN</th><th>Qk kN</th><th>Service kN</th><th>ULS kN</th><th>Pad footing</th></tr>
+    body += `</table><h2>${sec++}. Foundation reactions</h2><table><tr><th>Column</th><th>Location</th><th>Dead load Gk (kN)</th><th>Live load Qk (kN)</th><th>Service kN</th><th>ULS kN</th><th>Pad footing</th></tr>
       ${an.foundations.map((f) => `<tr><td>${esc(f.label)}</td><td>${M.gridRef(p, f)}</td><td>${f1(f.G)}</td><td>${f1(f.Q)}</td><td>${f1(f.service)}</td><td>${f1(f.ult)}</td><td>${f.side.toFixed(1)} × ${f.side.toFixed(1)} m</td></tr>`).join('')}</table>
       <p class="meta">This report is produced for preliminary design. All results must be verified by a qualified structural engineer before construction.</p>`;
     let w = null;
@@ -287,7 +332,7 @@
       h1{font-size:22px} h2{font-size:16px;border-bottom:2px solid #2bb3a3;padding-bottom:3px;margin-top:28px} h3{font-size:13px;margin:18px 0 6px}
       table{border-collapse:collapse;width:100%;margin:6px 0} th,td{border:1px solid #bbb;padding:3px 6px;text-align:left;vertical-align:top} th{background:#eef4f3}
       .meta{color:#666} .ok{color:#18802e;font-weight:bold} .bad{color:#c22;font-weight:bold} svg{background:#fff;border:1px solid #ccc;max-width:100%}
-      .secrow{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0} .secrow svg{border:none} .bar{position:sticky;top:0;background:#fff;padding:6px 0;border-bottom:1px solid #ddd} @media print{.bar{display:none}}
+      .loads .grp td{background:#f3f6f8} .loads .sum td{background:#fafafa} .calc{color:#555;font-size:11px} code{font-size:11px} .secrow{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0} .secrow svg{border:none} .bar{position:sticky;top:0;background:#fff;padding:6px 0;border-bottom:1px solid #ddd} @media print{.bar{display:none}}
     </style></head><body><div class="bar"><button onclick="print()">Print / Save as PDF</button></div>${body}</body></html>`);
     w.document.close();
   }

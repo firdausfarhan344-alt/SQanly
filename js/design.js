@@ -21,30 +21,21 @@
 
   // ------------------------------------------------------------ flexure
   function flexure(Mknm, b, d, d2, mat, code) {
+    const F = SQ.formula;
     const Mn = Math.abs(Mknm) * 1e6;
-    let K, Kp, z, As, Asc = 0;
-    if (code === 'EC2') {
-      const f = mat.fck;
-      K = Mn / (b * d * d * f); Kp = 0.167;
-      if (K <= Kp) {
-        z = Math.min(0.95 * d, (d / 2) * (1 + Math.sqrt(1 - 3.53 * K)));
-        As = Mn / (0.87 * mat.fy * z);
-      } else {
-        z = (d / 2) * (1 + Math.sqrt(1 - 3.53 * Kp));
-        Asc = ((K - Kp) * f * b * d * d) / (0.87 * mat.fy * (d - d2));
-        As = (Kp * f * b * d * d) / (0.87 * mat.fy * z) + Asc;
-      }
+    const ec2 = code === 'EC2';
+    const f = ec2 ? mat.fck : mat.fcu;
+    const gs = ec2 ? 0.87 : 0.95; // steel stress factor for compression steel
+    const K = Mn / (b * d * d * f);
+    const Kp = F.calc('Klimit', {}, code);
+    let z, As, Asc = 0;
+    if (K <= Kp) {
+      z = F.calc('leverArm', { d, K }, code);
+      As = F.calc('tensionSteel', { M: Mn, fy: mat.fy, z }, code);
     } else {
-      const f = mat.fcu;
-      K = Mn / (b * d * d * f); Kp = 0.156;
-      if (K <= Kp) {
-        z = Math.min(0.95 * d, d * (0.5 + Math.sqrt(0.25 - K / 0.9)));
-        As = Mn / (0.95 * mat.fy * z);
-      } else {
-        z = d * (0.5 + Math.sqrt(0.25 - Kp / 0.9));
-        Asc = ((K - Kp) * f * b * d * d) / (0.95 * mat.fy * (d - d2));
-        As = (Kp * f * b * d * d) / (0.95 * mat.fy * z) + Asc;
-      }
+      z = F.calc('leverArm', { d, K: Kp }, code);
+      Asc = ((K - Kp) * f * b * d * d) / (gs * mat.fy * (d - d2));
+      As = F.calc('tensionSteel', { M: Kp * f * b * d * d, fy: mat.fy, z }, code) + Asc;
     }
     return { M: Math.abs(Mknm), K, Kp, z, As, Asc, doubly: Asc > 0 };
   }
@@ -97,8 +88,8 @@
       const fck = mat.fck, z = 0.9 * d;
       const k = Math.min(2, 1 + Math.sqrt(200 / d));
       const rho = Math.min(0.02, AsProv / (b * d));
-      const vmin = 0.035 * Math.pow(k, 1.5) * Math.sqrt(fck);
-      const VRdc = Math.max(0.12 * k * Math.pow(100 * rho * fck, 1 / 3), vmin) * b * d;
+      const fvc = SQ.formula.calc('fvc', { k, rho, fck, d, p: 100 * rho, fcu: mat.fcu }, code);
+      const VRdc = fvc * b * d;
       const nu1 = 0.6 * (1 - fck / 250), fcd = 0.567 * fck;
       const VRdmax = (cot) => (b * z * nu1 * fcd) / (cot + 1 / cot);
       let cot = 2.5;
@@ -106,21 +97,24 @@
         if (V > VRdmax(1.0)) { out.ok = false; out.notes.push('Shear exceeds VRd,max – increase section.'); cot = 1; }
         else cot = 1 / Math.tan(0.5 * Math.asin(V / (0.5 * b * z * nu1 * fcd)));
       }
-      const fywd = 0.87 * mat.fyv;
-      const minAs = (0.08 * Math.sqrt(fck) * b) / mat.fyv;
-      const need = V <= VRdc ? minAs : Math.max(minAs, V / (z * fywd * cot));
-      Object.assign(out, { v: V / (b * d), vc: VRdc / (b * d), VRdc: VRdc / 1e3, cot, AsvSv: need });
+      const minAs = SQ.formula.calc('linksMin', { b, fyv: mat.fyv, fck }, code);
+      const fv = V / (b * d);
+      const need = V <= VRdc ? minAs : Math.max(minAs, SQ.formula.calc('linksDesign', { V, z, fyv: mat.fyv, cot, b, fv, fvc }, code));
+      Object.assign(out, { fv, fvc, VRdc: VRdc / 1e3, cot, AsvSv: need });
       out.links = tryLinks(need);
     } else {
-      const fcu = Math.min(mat.fcu, 40);
-      const v = V / (b * d), vmax = Math.min(0.8 * Math.sqrt(mat.fcu), 5);
-      const p = Math.min(3, Math.max(0.15, (100 * AsProv) / (b * d)));
-      const vc = (0.79 * Math.cbrt(p) * Math.pow(Math.max(1, 400 / d), 0.25) * Math.cbrt(fcu / 25)) / 1.25;
+      const F = SQ.formula;
+      const fv = V / (b * d);
+      const fvmax = F.calc('fvmax', { fcu: mat.fcu }, code);
+      const p = (100 * AsProv) / (b * d);
+      const fvc = F.calc('fvc', { p, d, fcu: mat.fcu, fck: mat.fck, k: Math.min(2, 1 + Math.sqrt(200 / d)), rho: Math.min(0.02, p / 100) }, code);
+      const nominal = F.calc('linksMin', { b, fyv: mat.fyv, fck: mat.fck }, code);
+      const design = () => F.calc('linksDesign', { b, fv, fvc, fyv: mat.fyv, V, z: 0.9 * d, cot: 1 }, code);
       let need;
-      if (v > vmax) { out.ok = false; out.notes.push(`v = ${v.toFixed(2)} > vmax ${vmax.toFixed(2)} N/mm² – increase section.`); need = (b * (v - vc)) / (0.95 * mat.fyv); }
-      else if (v <= vc + 0.4) need = (0.4 * b) / (0.95 * mat.fyv);
-      else need = (b * (v - vc)) / (0.95 * mat.fyv);
-      Object.assign(out, { v, vc, vmax, AsvSv: need });
+      if (fv > fvmax) { out.ok = false; out.notes.push(`fv = ${fv.toFixed(2)} > fv,max ${fvmax.toFixed(2)} N/mm² – increase section.`); need = design(); }
+      else if (fv <= fvc + 0.4) need = nominal;
+      else need = Math.max(nominal, design());
+      Object.assign(out, { fv, fvc, fvmax, AsvSv: need });
       out.links = tryLinks(need);
     }
     if (!out.links) { out.ok = false; out.notes.push('Links closer than 100 mm required – increase section.'); out.links = { text: 'FAIL' }; }
@@ -206,8 +200,7 @@
     const b = +col.b, h = +col.h, Ac = b * h;
     const N = res.N * 1e3;
     let Areq;
-    if (code === 'EC2') Areq = (N / 0.9 - 0.567 * mat.fck * Ac) / (0.87 * mat.fy - 0.567 * mat.fck);
-    else Areq = (N - 0.4 * mat.fcu * Ac) / (0.75 * mat.fy - 0.4 * mat.fcu);
+    Areq = SQ.formula.calc('columnSteel', { N, Ac, fcu: mat.fcu, fck: mat.fck, fy: mat.fy }, code);
     const Amin = code === 'EC2' ? Math.max((0.1 * N) / (0.87 * mat.fy), 0.002 * Ac) : 0.004 * Ac;
     const Amax = (code === 'EC2' ? 0.04 : 0.06) * Ac;
     const req = Math.max(Areq, Amin);
@@ -237,7 +230,7 @@
 
   function designSlab(project, slab, info) {
     const st = project.settings, code = st.code, mat = materials(st);
-    const fac = SQ.analysis.FACTORS[code] || SQ.analysis.FACTORS.BS8110;
+    const fac = SQ.formula.factors(project);
     const n = fac.gMax * info.nG + fac.q * info.nQ;
     const lx = info.lx / 1000, ly = info.ly / 1000, r = ly / lx;
     let ax, ay;
@@ -332,6 +325,7 @@
   }
 
   function designAll(project, an) {
+    SQ.formula.use(project);
     an.design = { beams: {}, columns: {}, slabs: {} };
     for (const b of project.beams) {
       const r = an.beams[b.id];

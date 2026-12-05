@@ -2,6 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 require('../js/model.js');
+require('../js/formula.js');
 require('../js/analysis.js');
 require('../js/design.js');
 require('../js/dxf.js');
@@ -167,4 +168,49 @@ test('beam sections: lettered cuts at supports and mid-spans, heavier steel at s
   assert.ok(mid.top.area >= Math.max(d4.spans[0].topR.bars.area, d4.spans[1].topL.bars.area) - 1e-9);
   const dxf = SQ.dxf.exportDXF(p, an, { floors: ['F2'] });
   assert.ok(dxf.includes('SECTION A-A') && dxf.includes('BEAM DETAILS - First Floor'));
+});
+
+test('formula parser: precedence, functions, safe (no eval)', () => {
+  const F = SQ.formula;
+  const c = F.compile('1.4*Gk + 1.6*Qk');
+  near(c.fn({ Gk: 10, Qk: 5 }), 22, 1e-12);
+  assert.deepEqual([...c.vars].sort(), ['Gk', 'Qk']);
+  near(F.compile('2^3^2').fn({}), 512, 1e-9);
+  near(F.compile('-2^2').fn({}), -4, 1e-9);
+  near(F.compile('2^-1 * 4').fn({}), 2, 1e-12);
+  near(F.compile('min(3, max(1, 2)) + sqrt(16)').fn({}), 6, 1e-12);
+  for (const bad of ['constructor(1)', 'toString', 'alert(1)', 'Gk +', 'constructor', '1;2', 'a.b', '"x"']) {
+    assert.throws(() => { const k = F.compile(bad); k.fn({}); }, bad);
+  }
+});
+
+test('formula validation and editable overrides change the design', () => {
+  const F = SQ.formula;
+  assert.equal(F.validate('ulsMax', '1.2*Gk + 1.6*Qk'), null);
+  assert.match(F.validate('ulsMax', 'Gk*Qk'), /linear/);
+  assert.match(F.validate('selfWeight', 'b*h*rho'), /Unknown variable/);
+  const p = M.sampleProject();
+  const base = D.run(p);
+  assert.equal(base.factors.gMax, 1.4);
+  assert.deepEqual(base.customFormulas, []);
+  p.settings.formulas = { BS8110: { ulsMax: '1.2*Gk + 1.6*Qk', tensionSteel: 'M / (0.87*fy*z)' } };
+  const an = D.run(p);
+  near(an.factors.gMax, 1.2, 1e-12);
+  assert.deepEqual(an.customFormulas.sort(), ['tensionSteel', 'ulsMax']);
+  near(D.flexure(185, 300, 500, 50, { fcu: 30, fy: 460 }, 'BS8110').As, 185e6 / (0.87 * 460 * D.flexure(185, 300, 500, 50, { fcu: 30, fy: 460 }, 'BS8110').z), 1e-6);
+  const mx = (a) => Math.max(...Object.values(a.design.beams).map((d) => Math.max(...d.spans.map((s) => s.bot.M))));
+  assert.ok(mx(an) < mx(base), 'lower dead-load factor reduces the design moment');
+  // EC2 overrides are separate from BS8110
+  p.settings.code = 'EC2';
+  const e = D.run(p);
+  assert.deepEqual(e.customFormulas, []);
+  near(e.factors.gMax, 1.35, 1e-12);
+});
+
+test('shear output uses f symbols (fv, fvc)', () => {
+  const p = M.sampleProject();
+  const an = D.run(p);
+  const sh = Object.values(an.design.beams)[0].spans[0].shearL;
+  assert.ok(typeof sh.fv === 'number' && typeof sh.fvc === 'number');
+  assert.equal(sh.v, undefined);
 });

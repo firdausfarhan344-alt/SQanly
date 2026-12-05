@@ -21,6 +21,8 @@ No install and no build step: open `index.html` in Chrome, Edge or Firefox.
 | **Output** | Green/red pass-fail overlay on the plan and in 3D, results tables, beam bending-moment and shear envelopes with bar layout, and a printable calculation report (save it as PDF). |
 | **AutoCAD export** | **File → Export to AutoCAD (DXF)** (`Ctrl+E`) writes floor key plans in millimetres, with grids, bubbles, dimensions, beam outlines and labels, columns, slabs, reinforcement text and beam/column/slab schedules. Each element type is on its own layer (`SQ-GRID`, `SQ-BEAM`, `SQ-COLUMN`…). The file opens in AutoCAD, BricsCAD, ZWCAD and LibreCAD. |
 | **Beam detailing** | Every beam gets section cut marks (A, B, C…) at supports and mid-spans, with a **SECTION A-A** drawing for each: bars in layers, hanger bars, links, cover and dimensions. They appear in the beam detail window (double-click a beam), the report, and the DXF export (elevation 1:50, sections 1:20). |
+| **Editable formulas** | **Setting → Edit formulas…** or the **Formulas** (fx) toolbar button lists every formula used: loads, load combinations, bending, shear, columns and footings. Change any of them for a special case, for example `1.2*Gk + 1.6*Qk`. Each formula is checked as you type, and **Reset** restores the code default. The report lists every formula used and marks the changed ones **USER-MODIFIED**. |
+| **Hand-checkable report** | Beam loads are split into **Dead load (Gk)** and **Live load (Qk)**. Each load row shows its calculation (e.g. `b * h * density with b = 0.2, h = 0.5, density = 24 = 2.40 kN/m`) and each group has a total, followed by the ultimate total. Shear stresses use the f notation: f<sub>v</sub> = V/(b·d), f<sub>vc</sub> and f<sub>v,max</sub>. |
 | **Files** | Autosaves in the browser. Save and open `.sqa.json` project files. Unlimited undo/redo. |
 
 ## Quick start
@@ -50,6 +52,7 @@ Use the mouse wheel to zoom. Pan with middle-drag, right-drag or `Space`+drag. R
 ```
 index.html          app shell
 css/app.css         styles
+js/formula.js       safe formula parser and the editable formula catalogue
 js/model.js         data model, geometry, grid references, editing operations
 js/analysis.js      load distribution, continuous-beam FEM, pattern loading, column take-down
 js/design.js        BS 8110 / EC2 beam, column and slab design

@@ -163,3 +163,15 @@ table.rt td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .report-inline th { background: #eef4f3; } .report-inline .ok { color: #18802e; font-weight: 700; } .report-inline .bad { color: #c22; font-weight: 700; }
 .report-inline svg { max-width: 100%; height: auto; border: 1px solid #ccc; }
 .form input[type=checkbox] { width: auto; margin: 0 6px 0 0; vertical-align: middle; }
+table.rt.loads tr.grp td { background: #1f2a36; color: #bfe9e3; }
+table.rt.loads tr.sum td { background: #1a2129; }
+table.rt .calc { color: #93a0b4; font-size: 11px; }
+.fx-table { width: 100%; border-collapse: collapse; }
+.fx-table td { padding: 4px 6px; vertical-align: top; border-bottom: 1px solid #2a3341; }
+.fx-table input.fx { background: #19202a; color: #e6edf3; border: 1px solid #334055; border-radius: 4px; padding: 5px 7px; width: 100%; font-family: Consolas, "Courier New", monospace; font-size: 12px; }
+.fx-table input.fx.bad { border-color: #e5534b; }
+.fx-table input.fx.custom { border-color: #d9a23a; }
+.fx-err { color: #ff8f88; font-size: 11px; }
+.fx-ok { color: #6fcf97; font-size: 11px; }
+.fx-vars { color: #93a0b4; font-size: 11px; }
+.fx-group td { background: #1f2a36; font-weight: 600; color: #bfe9e3; }

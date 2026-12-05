@@ -38,6 +38,7 @@
       colH: 300,
       foundationLevel: -1.5, // m
       bearing: 150, // allowable soil bearing, kPa
+      formulas: {}, // user overrides: { BS8110: { key: expr }, EC2: { … } }
     };
   }
 
