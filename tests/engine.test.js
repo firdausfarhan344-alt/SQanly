@@ -214,3 +214,62 @@ test('shear output uses f symbols (fv, fvc)', () => {
   assert.ok(typeof sh.fv === 'number' && typeof sh.fvc === 'number');
   assert.equal(sh.v, undefined);
 });
+
+// ---------------------------------------------------------------- 3D frame, seismic and ACI 318
+require('../js/engine.js');
+require('../js/frame.js');
+
+test('3D frame: applied loads equal reactions and every member is designed', () => {
+  const p = M.sampleProject();
+  p.settings.analysisMethod = 'frame';
+  const an = D.run(p);
+  assert.ok(an.frame, 'frame result');
+  near(an.frame.reactions.G, an.frame.applied.G, 1e-6, 'G equilibrium');
+  near(an.frame.reactions.Q, an.frame.applied.Q, 1e-6, 'Q equilibrium');
+  const cols = Object.values(an.design.columns);
+  assert.ok(cols.every((c) => c.method === 'biaxial' && c.utilization <= 1), 'biaxial column checks');
+  assert.equal(an.summary.fail, 0);
+  // foundation totals match the 2D take-down (same loads, different distribution)
+  const p2 = M.sampleProject();
+  p2.settings.analysisMethod = '2d';
+  const an2 = D.run(p2);
+  const sum = (a) => a.foundations.reduce((t, f) => t + f.G + f.Q, 0);
+  near(sum(an), sum(an2), 0.5, 'total base reaction');
+});
+
+test('EC8 seismic: modal mass reaches 90 %, base shear close to the lateral force method', () => {
+  const p = M.sampleProject();
+  p.settings.seismic.enabled = true;
+  const an = D.run(p);
+  const S = an.seismic;
+  assert.ok(S && S.modal.length > 0);
+  const last = S.modal[S.modal.length - 1];
+  assert.ok(last.sumUX >= 0.9 && last.sumUY >= 0.9, 'mass participation');
+  for (const d of ['X', 'Y']) {
+    assert.ok(S.rsa[d].baseShear > 0.5 * S.lateral[d].baseShear && S.rsa[d].baseShear <= 1.05 * S.lateral[d].baseShear, `RSA vs LFM ${d}`);
+    assert.ok(S.drift[d].every((r) => r.ok));
+  }
+  assert.ok(an.frame.combos.some((c) => c.type === 'SEISMIC'));
+});
+
+test('ASCE 7 seismic: RSA is scaled up to 100 % of ELF', () => {
+  const p = M.sampleProject();
+  Object.assign(p.settings.seismic, { enabled: true, code: 'ASCE7' });
+  p.settings.code = 'ACI318';
+  const an = D.run(p);
+  for (const d of ['X', 'Y']) assert.ok(an.seismic.rsa[d].baseShear >= an.seismic.lateral[d].baseShear * (1 - 1e-6), `scaled ${d}`);
+});
+
+test('ACI 318-19 beam flexure and shear by hand', () => {
+  SQ.formula.use({ settings: { code: 'ACI318' } });
+  const mat = { fck: 30, fcu: 37, fy: 420, fyv: 420 };
+  // Mu = 200 kNm, b = 300, d = 500: a = d − √(d² − 2Mu/(0.9·0.85·fc·b))
+  const a = 500 - Math.sqrt(500 ** 2 - (2 * 200e6) / (0.9 * 0.85 * 30 * 300));
+  const f = D.flexure ? D.flexure(200, 300, 500, 60, mat, 'ACI318') : null;
+  if (f) near(f.As, (0.85 * 30 * 300 * a) / 420, 0.5, 'As');
+  const r = SQ.engine.aciBeamShear({ bw: 300, d: 500, Vu_kN: 150, As: 1500, params: { fc: 30, fy: 420 } });
+  near(r.Vc_kN, (0.17 * Math.sqrt(30) * 300 * 500) / 1e3, 0.01, 'Vc = 0.17√fc bw d');
+  const p = M.sampleProject();
+  p.settings.code = 'ACI318';
+  assert.equal(D.run(p).summary.fail, 0);
+});

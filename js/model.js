@@ -17,6 +17,22 @@
     { name: 'C40/50', fck: 40, fcu: 50 },
   ];
 
+  function defaultSeismic() {
+    return {
+      enabled: false,
+      code: 'EC8', // 'EC8' (EN / MS EN 1998-1) | 'ASCE7' (ASCE 7-16)
+      method: 'RSA', // 'RSA' response spectrum + accidental torsion | 'ELF' equivalent lateral force only
+      // EC8 / MS EN 1998-1: enter the National Annex values for the site
+      agR: 0.07, gammaI: 1.0, spectrumType: 1, ground: 'C', q: 1.5, beta: 0.2,
+      S: '', TB: '', TC: '', TD: '', // blank = EN recommended shape for the ground type
+      nu: 0.5, driftLimit: 0.005, psi2: 0.3, psiE: 0.3,
+      // ASCE 7-16
+      SDS: 0.5, SD1: 0.2, S1: 0.15, TL: 8, R: 5, Ie: 1.0, Cd: 4.5, rho: 1.0, asceDriftLimit: 0.02, liveMass: 0,
+      // common
+      eccentricity: 0.05, damping: 0.05, crackedBeam: 0.5, crackedColumn: 0.5, Ct: 0.075,
+    };
+  }
+
   function defaultSettings() {
     return {
       code: 'BS8110', // 'BS8110' | 'EC2'
@@ -39,6 +55,12 @@
       foundationLevel: -1.5, // m
       bearing: 150, // allowable soil bearing, kPa
       formulas: {}, // user overrides: { BS8110: { key: expr }, EC2: { … } }
+      // analysis
+      analysisMethod: 'frame', // 'frame' = 3D frame (beams + columns, rigid joints) | 'beam' = continuous beams + column take-down
+      baseFixity: 'fixed', // column bases at foundation level: 'fixed' | 'pinned'
+      beamTorsion: 0.1, // factor on beam torsion stiffness (cracked torsion; small = secondary beams nearly pinned)
+      ec2AlphaCC: 0.85, // EC2 αcc for column checks (MS EN / UK NA value)
+      seismic: defaultSeismic(),
     };
   }
 
@@ -336,6 +358,7 @@
   function normalise(p) {
     const base = createProject(p.name);
     p.settings = Object.assign(defaultSettings(), p.settings || {});
+    p.settings.seismic = Object.assign(defaultSeismic(), p.settings.seismic || {});
     p.grids = p.grids || base.grids;
     p.floors = p.floors && p.floors.length ? p.floors : base.floors;
     p.beams = (p.beams || []).map((b) => Object.assign({ type: 'beam', wallHeight: 0, udlG: 0, udlQ: 0 }, b));
@@ -373,7 +396,7 @@
   SQ.TOL = TOL;
   SQ.GRADES = GRADES;
   SQ.model = {
-    TOL, GRADES, defaultSettings, createProject, sampleProject, normalise, gridsFromSpacing,
+    TOL, GRADES, defaultSettings, defaultSeismic, createProject, sampleProject, normalise, gridsFromSpacing,
     dist, samePt, projectOnSegment, beamLength, pointOnBeam, segIntersection, isParallel,
     sortedGrids, gridIntersections, gridRef, parseRef,
     floorById, floorsSorted, onFloor, findMember, label,

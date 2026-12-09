@@ -61,7 +61,7 @@
       const p = this.project, f = M.floorById(p, this.floorId);
       $('#project-title').textContent = `— ${p.name}`;
       $('#stale-flag').classList.toggle('on', this.stale);
-      $('#st-floor').textContent = `${f.name} · ${f.beamPrefix} · ${(+f.level).toFixed(2)} m · ${p.settings.code === 'EC2' ? 'EC2' : 'BS 8110'}`;
+      $('#st-floor').textContent = `${f.name} · ${f.beamPrefix} · ${(+f.level).toFixed(2)} m · ${p.settings.code === 'EC2' ? 'EC2' : p.settings.code === 'ACI318' ? 'ACI 318' : 'BS 8110'}`;
       UI.syncToolbar(this);
       UI.renderExplorer(this);
       UI.renderProps(this);

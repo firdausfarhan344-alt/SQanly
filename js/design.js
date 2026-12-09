@@ -23,6 +23,7 @@
   function flexure(Mknm, b, d, d2, mat, code) {
     const F = SQ.formula;
     const Mn = Math.abs(Mknm) * 1e6;
+    if (code === 'ACI318') return flexureACI(Mknm, b, d, d2, mat);
     const ec2 = code === 'EC2';
     const f = ec2 ? mat.fck : mat.fcu;
     const gs = ec2 ? 0.87 : 0.95; // steel stress factor for compression steel
@@ -40,7 +41,21 @@
     return { M: Math.abs(Mknm), K, Kp, z, As, Asc, doubly: Asc > 0 };
   }
 
-  function minSteel(b, h, d, mat, code) {
+  /** ACI 318-19 rectangular beam: φ = 0.9, tension-controlled; compression steel when ε_t would drop below ε_ty + 0.003. */
+  function flexureACI(Mknm, b, d, d2, mat) {
+    const fc = mat.fck, Mu = Math.abs(Mknm) * 1e6;
+    const r = SQ.engine.aciBeamFlexure({ b, h: d / 0.9, d, d2: d2 || 0.1 * d, Mu_kNm: Mknm, params: { fc, fy: mat.fy } });
+    const b1 = SQ.engine.beta1(fc);
+    let As = r.As;
+    if (r.As2 === 0) { const a = d - Math.sqrt(Math.max(0, d * d - (2 * Mu) / (0.9 * 0.85 * fc * b))); As = (0.85 * fc * b * a) / mat.fy; }
+    const K = Mu / (b * d * d * fc);
+    const cTC = (0.003 * d) / (0.006 + mat.fy / 200000), aTC = b1 * cTC;
+    const Kp = (0.9 * 0.85 * fc * b * aTC * (d - aTC / 2)) / (b * d * d * fc);
+    return { M: Math.abs(Mknm), K, Kp, z: d - (b1 * r.c) / 2, As, Asc: r.As2, doubly: r.As2 > 0, c: r.c, epsT: r.epsT };
+  }
+
+  function minSteel(b, h, d, mat, code, slab) {
+    if (code === 'ACI318') return slab ? 0.0018 * b * h : Math.max((0.25 * Math.sqrt(mat.fck)) / mat.fy, 1.4 / mat.fy) * b * d;
     if (code === 'EC2') {
       const fctm = 0.3 * Math.pow(mat.fck, 2 / 3);
       return Math.max((0.26 * fctm * b * d) / mat.fy, 0.0013 * b * d);
@@ -84,7 +99,21 @@
       }
       return null;
     };
-    if (code === 'EC2') {
+    if (code === 'ACI318') {
+      const r = SQ.engine.aciBeamShear({ bw: b, d, Vu_kN: Vkn, As: AsProv, params: { fc: mat.fck, fy: mat.fy, fyt: mat.fyv } });
+      const sqrtFc = Math.min(Math.sqrt(mat.fck), 8.3);
+      const Vs = Math.max(V / 0.75 - r.Vc_kN * 1e3, 0);
+      const smax = Vs > 0.33 * sqrtFc * b * d ? Math.min(d / 4, 300) : Math.min(d / 2, 600);
+      const need = r.AvPerS > 0 ? r.AvPerS : r.AvMinPerS; // provide minimum links in all beams
+      Object.assign(out, { fv: V / (b * d), fvc: (0.75 * r.Vc_kN * 1e3) / (b * d), Vc: r.Vc_kN, phiVn: r.phiVn_kN, AsvSv: need, smax });
+      if (!r.ok) out.ok = false;
+      out.notes.push(...r.notes.filter((t) => !t.startsWith('V_u')));
+      for (const dia of [st.linkDia, 10, 12].filter((x, i, a) => a.indexOf(x) === i && x >= st.linkDia)) {
+        const Asv = 2 * area(dia);
+        const sv = Math.floor(Math.min(Asv / need, smax, 300) / 25) * 25;
+        if (sv >= 100) { out.links = { dia, sv, Asv, text: `${barMark(mat.fyv)}${dia}-${sv}` }; break; }
+      }
+    } else if (code === 'EC2') {
       const fck = mat.fck, z = 0.9 * d;
       const k = Math.min(2, 1 + Math.sqrt(200 / d));
       const rho = Math.min(0.02, AsProv / (b * d));
@@ -122,7 +151,15 @@
   }
 
   // ------------------------------------------------------------ deflection
-  function deflection(spanM, d, b, region, nAdj, AsReq, AsProv, AscProv, Msag, mat, code) {
+  function deflection(spanM, d, b, region, nAdj, AsReq, AsProv, AscProv, Msag, mat, code, h, slab) {
+    if (code === 'ACI318') {
+      // ACI 318-19 Table 9.3.1.1 / 7.3.1.1: minimum depth h ≥ L / limit (non-prestressed), × (0.4 + fy/700)
+      const cant = region.type === 'cantilever';
+      const basic = slab ? (cant ? 10 : nAdj === 0 ? 20 : nAdj === 1 ? 24 : 28) : (cant ? 8 : nAdj === 0 ? 16 : nAdj === 1 ? 18.5 : 21);
+      const mf = 1 / (0.4 + mat.fy / 700);
+      const H = h || d / 0.9, ratio = (spanM * 1000) / H, allow = basic * mf;
+      return { ratio, basic, mf, allow, ok: ratio <= allow, basis: 'L/h' };
+    }
     const ratio = (spanM * 1000) / d;
     let allow, basic, mf = 1;
     if (code === 'EC2') {
@@ -183,8 +220,8 @@
       if (!shL.ok || !shR.ok) { ok = false; notes.push(...shL.notes, ...shR.notes); }
       const comp = reg.type === 'cantilever' ? 0 : Math.min(topL.area, topR.area);
       const defl = deflection(reg.length, d, b, reg, nAdj, reg.type === 'cantilever' ? Math.max(AreqTL, AreqTR) : AreqBot,
-        reg.type === 'cantilever' ? Math.max(topL.area, topR.area) : botBars.area, comp, reg.type === 'cantilever' ? Math.abs(Math.min(reg.MhogL, reg.MhogR)) : reg.Msag, mat, code);
-      if (!defl.ok) { ok = false; notes.push(`Deflection: L/d ${defl.ratio.toFixed(1)} > allowable ${defl.allow.toFixed(1)}.`); }
+        reg.type === 'cantilever' ? Math.max(topL.area, topR.area) : botBars.area, comp, reg.type === 'cantilever' ? Math.abs(Math.min(reg.MhogL, reg.MhogR)) : reg.Msag, mat, code, h);
+      if (!defl.ok) { ok = false; notes.push(`Deflection: ${defl.basis || 'L/d'} ${defl.ratio.toFixed(1)} > allowable ${defl.allow.toFixed(1)}.`); }
       return {
         index: i + 1, type: reg.type, from: posRef(reg.x0), to: posRef(reg.x1), length: reg.length,
         Msag: reg.Msag, MhogL: reg.MhogL, MhogR: reg.MhogR, VL: reg.VL, VR: reg.VR, deflection: reg.deflection,
@@ -201,8 +238,8 @@
     const N = res.N * 1e3;
     let Areq;
     Areq = SQ.formula.calc('columnSteel', { N, Ac, fcu: mat.fcu, fck: mat.fck, fy: mat.fy }, code);
-    const Amin = code === 'EC2' ? Math.max((0.1 * N) / (0.87 * mat.fy), 0.002 * Ac) : 0.004 * Ac;
-    const Amax = (code === 'EC2' ? 0.04 : 0.06) * Ac;
+    const Amin = code === 'EC2' ? Math.max((0.1 * N) / (0.87 * mat.fy), 0.002 * Ac) : code === 'ACI318' ? 0.01 * Ac : 0.004 * Ac;
+    const Amax = (code === 'EC2' ? 0.04 : code === 'ACI318' ? 0.08 : 0.06) * Ac;
     const req = Math.max(Areq, Amin);
     let bars = null;
     for (const n of [4, 6, 8, 10, 12]) {
@@ -217,14 +254,108 @@
     if (!bars) bars = { n: 0, dia: 0, area: 0 };
     bars.text = bars.n ? `${bars.n}${barMark(st.fy)}${bars.dia}` : 'FAIL';
     const le = 0.75 * res.height * 1000; // braced, both ends moment-connected to beams
-    const slender = code === 'EC2' ? (le * Math.sqrt(12)) / Math.min(b, h) : le / Math.min(b, h);
-    const limit = code === 'EC2' ? 25 : 15;
+    const slender = code === 'EC2' ? (le * Math.sqrt(12)) / Math.min(b, h) : code === 'ACI318' ? le / (0.3 * Math.min(b, h)) : le / Math.min(b, h);
+    const limit = code === 'EC2' ? 25 : code === 'ACI318' ? 22 : 15;
     if (slender > limit) notes.push(`Slender column (${slender.toFixed(1)} > ${limit}) – additional moments not checked.`);
-    const linkDia = Math.max(6, Math.ceil(bars.dia / 4 / 2) * 2);
-    const sv = Math.floor(Math.min(code === 'EC2' ? 20 * bars.dia : 12 * bars.dia, Math.min(b, h), 400) / 25) * 25 || 150;
+    const linkDia = Math.max(code === 'ACI318' ? 10 : 6, Math.ceil(bars.dia / 4 / 2) * 2);
+    const sv = Math.floor(Math.min(code === 'EC2' ? 20 * bars.dia : code === 'ACI318' ? 16 * bars.dia : 12 * bars.dia, Math.min(b, h), 400) / 25) * 25 || 150;
     return {
       b, h, N: res.N, G: res.G, Q: res.Q, height: res.height, Areq: Math.max(0, Areq), Amin, Amax, bars,
       links: `${barMark(st.fyv)}${linkDia}-${sv}`, slenderness: slender, slenderLimit: limit, ok, notes,
+    };
+  }
+
+  // ------------------------------------------------------------ columns from the 3D frame (N + biaxial M)
+  /** Perimeter bar layouts for a b×h column (section axes: sb across local y, sh across local z), sorted by area. */
+  function columnLayouts(sb, sh) {
+    const out = [];
+    for (const n of [4, 6, 8, 10, 12, 14, 16, 18, 20]) {
+      // split n − 4 intermediate bars between the faces in proportion to their length
+      const extra = n - 4;
+      const onB = Math.round((extra / 2) * (sb / (sb + sh))) * 2;
+      const nb = 2 + onB / 2, nh = 2 + (extra - onB) / 2;
+      if (2 * nb + 2 * (nh - 2) !== n) continue;
+      for (const dia of [12, 16, 20, 25, 32]) out.push({ n, dia, nb, nh, area: n * area(dia) });
+    }
+    return out.sort((a, b) => a.area - b.area || a.n - b.n);
+  }
+
+  function columnCheck(code, sec, a, mat, st, steps) {
+    const E = SQ.engine;
+    if (code === 'EC2') return E.ec2Column({ section: sec, NEd_kN: a.N, M1_kNm: a.M1, M2_kNm: a.M2, params: { fck: mat.fck, fyk: mat.fy, alphaCC: +st.ec2AlphaCC || 0.85 }, steps });
+    if (code === 'ACI318') return E.aciColumn({ section: sec, Pu_kN: a.N, M1_kNm: a.M1, M2_kNm: a.M2, params: { fc: mat.fck, fy: mat.fy }, steps });
+    return E.bs8110Column({ section: sec, N_kN: a.N, M1_kNm: a.M1, M2_kNm: a.M2, params: { fcu: mat.fcu, fy: mat.fy }, steps });
+  }
+
+  /** The few load actions most likely to govern (max/min N, largest moments). */
+  function governingActions(actions) {
+    const pick = new Set();
+    const by = (f, k = 1) => [...actions].sort((a, b) => f(b) - f(a)).slice(0, k).forEach((a) => pick.add(a));
+    by((a) => a.N); by((a) => -a.N);
+    by((a) => Math.abs(a.M1), 2); by((a) => Math.abs(a.M2), 2); by((a) => Math.hypot(a.M1, a.M2), 2);
+    by((a) => Math.abs(a.M1) / 1 + Math.abs(a.M2) / 1 - 0 * a.N);
+    return [...pick];
+  }
+
+  function designColumnFrame(project, col, res) {
+    const st = project.settings, code = st.code, mat = materials(st);
+    const b = +col.b, h = +col.h, Ac = b * h;
+    // engine section: local y = plan y-direction (col.h), local z = plan x-direction (col.b)
+    const sb = h, sh = b;
+    const Nmax = Math.max(0, ...res.actions.map((a) => a.N)) * 1e3;
+    const fyd = code === 'BS8110' ? mat.fy / 1.05 : code === 'EC2' ? mat.fy / 1.15 : mat.fy;
+    const Amin = code === 'EC2' ? Math.max((0.1 * Nmax) / fyd, 0.002 * Ac) : code === 'ACI318' ? 0.01 * Ac : 0.004 * Ac;
+    const Amax = (code === 'EC2' ? 0.04 : code === 'ACI318' ? 0.08 : 0.06) * Ac;
+    const acts = governingActions(res.actions);
+    const linkDia = Math.max(+st.linkDia || 8, 8);
+    const sectionFor = (o) => ({ b: sb, h: sh, bars: SQ.engine.rectBars(sb, sh, +st.cover + linkDia + o.dia / 2, o.nh, o.nb, o.dia) });
+    const options = columnLayouts(sb, sh).filter((o) => o.area >= Amin - 1e-6 && o.area <= Amax + 1e-6);
+    const worst = (o, steps, list) => {
+      const sec = sectionFor(o);
+      let w = null;
+      for (const a of list) {
+        const r = columnCheck(code, sec, a, mat, st, steps);
+        if (!w || r.utilization > w.r.utilization) w = { r, a };
+        if (r.utilization > 1) break;
+      }
+      return w;
+    };
+    // binary search on area for the lightest layout that passes (coarse contour), then verify exactly
+    let lo = 0, hi = options.length - 1, found = -1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (worst(options[mid], 48, acts).r.utilization <= 0.995) { found = mid; hi = mid - 1; } else lo = mid + 1;
+    }
+    let chosen = null, check = null;
+    for (let k = found < 0 ? options.length : found; k < options.length; k++) {
+      const w = worst(options[k], 144, acts);
+      if (w.r.utilization <= 1) { chosen = options[k]; check = w; break; }
+    }
+    const notes = [];
+    let ok = !!chosen;
+    if (!chosen) {
+      const last = options[options.length - 1];
+      check = last ? worst(last, 144, acts) : null;
+      notes.push(`No bar arrangement up to ${((100 * Amax) / Ac).toFixed(0)} % steel resists N + biaxial M – increase the column size.`);
+    }
+    const bars = chosen ? { n: chosen.n, dia: chosen.dia, area: chosen.area } : { n: 0, dia: 0, area: 0 };
+    bars.text = bars.n ? `${bars.n}${barMark(st.fy)}${bars.dia}` : 'FAIL';
+    if (check && check.r.notes) notes.push(...check.r.notes.filter((n) => !/second-order|slenderness \(moment/.test(n)));
+    const le = 0.75 * res.height * 1000;
+    const slender = code === 'EC2' ? (le * Math.sqrt(12)) / Math.min(b, h) : code === 'ACI318' ? (le / (0.3 * Math.min(b, h))) : le / Math.min(b, h);
+    const limit = code === 'EC2' ? 25 : code === 'ACI318' ? 22 : 15;
+    if (slender > limit) notes.push(`Slender column (${slender.toFixed(1)} > ${limit}) – second-order moments are not included.`);
+    const ld = Math.max(code === 'ACI318' ? 10 : 6, Math.ceil((bars.dia || 12) / 4 / 2) * 2);
+    const sv = Math.floor(Math.min(code === 'EC2' ? 20 * (bars.dia || 12) : code === 'ACI318' ? 16 * (bars.dia || 12) : 12 * (bars.dia || 12), Math.min(b, h), 400) / 25) * 25 || 150;
+    const g = check ? check.a : { N: res.N, M1: 0, M2: 0, combo: '' };
+    return {
+      b, h, N: res.N, G: res.G, Q: res.Q, height: res.height, Areq: chosen ? chosen.area : NaN, Amin, Amax, bars,
+      links: `${barMark(st.fyv)}${ld}-${sv}`, slenderness: slender, slenderLimit: limit, ok, notes,
+      method: 'biaxial', utilization: check ? check.r.utilization : Infinity,
+      governing: { combo: g.combo, end: g.end, N: g.N, M1: g.M1, M2: g.M2, Mx: g.M2, My: g.M1 },
+      // plan axes: M about plan x (bending in the y-direction, depth col.h) and about plan y (depth col.b)
+      MxMax: Math.max(...res.actions.map((a) => Math.abs(a.M2))), MyMax: Math.max(...res.actions.map((a) => Math.abs(a.M1))),
+      nActions: res.actions.length,
     };
   }
 
@@ -239,8 +370,8 @@
     const msx = ax * n * lx * lx, msy = ay * n * lx * lx;
     const h = +slab.thk, b = 1000;
     const dx = h - st.cover - 5, dy = dx - 10;
-    const Amin = minSteel(b, h, dx, mat, code);
-    const smax = code === 'EC2' ? Math.min(3 * h, 400) : Math.min(3 * dx, 750);
+    const Amin = minSteel(b, h, dx, mat, code, true);
+    const smax = code === 'EC2' ? Math.min(3 * h, 400) : code === 'ACI318' ? Math.min(2 * h, 450) : Math.min(3 * dx, 750);
     const pick = (Areq) => {
       for (const dia of [10, 12, 16]) {
         for (const s of [300, 275, 250, 225, 200, 175, 150, 125, 100]) {
@@ -257,8 +388,13 @@
     const notes = [];
     let ok = !barsX.fail && !barsY.fail && !fx.doubly && !fy.doubly;
     if (fx.doubly || fy.doubly) notes.push('Slab too thin for bending – increase thickness.');
-    const defl = deflection(lx, dx, b, { type: 'span' }, 0, Ax, barsX.area || 1, 0, msx, mat, code);
-    if (!defl.ok) { ok = false; notes.push(`Deflection: L/d ${defl.ratio.toFixed(1)} > ${defl.allow.toFixed(1)}.`); }
+    let defl = deflection(lx, dx, b, { type: 'span' }, 0, Ax, barsX.area || 1, 0, msx, mat, code, h, true);
+    if (code === 'ACI318' && info.twoWay) {
+      // ACI 318-19 Table 8.3.1.2 (two-way slab on stiff beams, αfm > 2): h ≥ ln(0.8 + fy/1400)/(36 + 9β), ≥ 90 mm
+      const beta = Math.max(r, 1), allow = (36 + 9 * beta) / (0.8 + mat.fy / 1400), ratio = (lx * 1000) / h;
+      defl = { ratio, basic: 36 + 9 * beta, mf: 1 / (0.8 + mat.fy / 1400), allow, ok: ratio <= allow && h >= 90, basis: 'L/h' };
+    }
+    if (!defl.ok) { ok = false; notes.push(`Deflection: ${defl.basis || 'L/d'} ${defl.ratio.toFixed(1)} > ${defl.allow.toFixed(1)}.`); }
     return {
       lx: info.lx, ly: info.ly, twoWay: info.twoWay, n, nG: info.nG, nQ: info.nQ, ax, ay, msx, msy,
       short: { d: dx, ...fx, req: Ax, bars: barsX }, long: { d: dy, ...fy, req: Ay, bars: barsY }, defl, ok, notes,
@@ -333,7 +469,7 @@
     }
     for (const c of project.columns) {
       const r = an.columns[c.id];
-      if (r) an.design.columns[c.id] = designColumn(project, c, r);
+      if (r) an.design.columns[c.id] = r.actions && SQ.engine ? designColumnFrame(project, c, r) : designColumn(project, c, r);
     }
     for (const s of project.slabs) {
       const r = an.slabs[s.id];
@@ -349,9 +485,11 @@
   }
 
   function run(project) {
-    return designAll(project, SQ.analysis.analyseProject(project));
+    const an = SQ.analysis.analyseProject(project);
+    if (project.settings.analysisMethod === 'frame' && SQ.frame) SQ.frame.analyse(project, an);
+    return designAll(project, an);
   }
 
-  SQ.design = { BARS, area, materials, flexure, minSteel, selectBars, shear, deflection, designBeam, designColumn, designSlab, designAll, run, r1, barLayers, beamSections };
+  SQ.design = { BARS, area, materials, flexure, minSteel, selectBars, shear, deflection, designBeam, designColumn, designColumnFrame, columnLayouts, designSlab, designAll, run, r1, barLayers, beamSections };
   if (typeof module !== 'undefined' && module.exports) module.exports = SQ;
 })(typeof window !== 'undefined' ? window : globalThis);

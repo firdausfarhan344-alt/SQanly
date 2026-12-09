@@ -4,13 +4,19 @@
   "description": "Browser-based reinforced concrete building analysis and design (BS 8110 / EC2)",
   "private": true,
   "scripts": {
-    "test": "node --test tests/*.test.js",
-    "build:win": "bash scripts/build-win.sh",
+    "test": "node --test tests/*.test.js && tsx --test engine/test/*.test.ts",
+    "test:app": "node --test tests/*.test.js",
+    "test:engine": "tsx --test engine/test/*.test.ts",
+    "build:engine": "esbuild engine/src/index.ts --bundle --format=iife --global-name=STAnlyEngine --target=es2020 --legal-comments=none --banner:js=\"/* STAnly structural engine (built from engine/src by npm run build:engine - do not edit) */\" --footer:js=\"(typeof globalThis !== 'undefined' ? globalThis : window).SQ = Object.assign((typeof globalThis !== 'undefined' ? globalThis : window).SQ || {}, { engine: STAnlyEngine });\" --outfile=js/engine.js",
+    "build:win": "npm run build:engine && bash scripts/build-win.sh",
     "start": "npx electron ."
   },
   "license": "UNLICENSED",
   "main": "electron/main.js",
   "devDependencies": {
-    "resedit": "^2.0.0"
+    "esbuild": "^0.24.2",
+    "resedit": "^2.0.3",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3"
   }
 }

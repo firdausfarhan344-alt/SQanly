@@ -1,0 +1,14 @@
+{
+  "name": "stanly-engine",
+  "version": "0.1.0",
+  "description": "Structural analysis and RC design engine for STAnly (3D frame, load combinations, seismic, EC2/ACI 318 design)",
+  "type": "module",
+  "main": "dist/src/index.js",
+  "types": "dist/src/index.d.ts",
+  "scripts": {
+    "build": "tsc -p .",
+    "test": "tsx --test test/*.test.ts",
+    "typecheck": "tsc -p . --noEmit"
+  },
+  "license": "UNLICENSED"
+}

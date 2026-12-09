@@ -23,6 +23,7 @@
     settings: '<circle cx="10" cy="10" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M10 1v3M10 16v3M1 10h3M16 10h3M3.6 3.6l2.1 2.1M14.3 14.3l2.1 2.1M3.6 16.4l2.1-2.1M14.3 5.7l2.1-2.1" stroke="currentColor" stroke-width="1.6"/>',
     fx: '<text x="10" y="14.5" text-anchor="middle" font-size="12" font-style="italic" font-family="Georgia,serif" fill="currentColor">fx</text>',
     cad: '<path d="M3 17L17 3M3 3h6M3 3v6M17 17h-6M17 17v-6" stroke="currentColor" stroke-width="1.8" fill="none"/>',
+    quake: '<path d="M1 10h3l2-6 3 12 3-9 2 5 2-2h3" stroke="currentColor" stroke-width="1.7" fill="none"/>',
     auto: '<rect x="3" y="3" width="5" height="5" fill="currentColor"/><rect x="12" y="12" width="5" height="5" fill="currentColor"/><path d="M8 8l4 4" stroke="currentColor"/>',
   };
   const svg = (name) => `<svg viewBox="0 0 20 20">${ICON[name] || ''}</svg>`;
@@ -51,8 +52,8 @@
         ['Beam ▸ Add beam', () => app.setTool('beam'), 'B'], ['Column ▸ Add column', () => app.setTool('column'), 'C'], ['Slab ▸ Add slab', () => app.setTool('slab'), 'S'], '-',
         ['Auto columns at beam ends', () => app.autoColumns()], ['Auto slabs in all panels', () => app.autoSlabs()],
       ]],
-      ['Setting', [['Design code & materials…', () => settingsDialog(app)], ['Default sizes & loads…', () => settingsDialog(app, 'defaults')], ['Edit formulas…', () => formulaDialog(app)]]],
-      ['Analysis', [['Analyse & design all', () => app.runAnalysis(), 'F5']]],
+      ['Setting', [['Design code & materials…', () => settingsDialog(app)], ['Default sizes & loads…', () => settingsDialog(app, 'defaults')], ['Analysis method…', () => settingsDialog(app, 'analysis')], ['Seismic (EC8 / ASCE 7)…', () => seismicDialog(app)], ['Edit formulas…', () => formulaDialog(app)]]],
+      ['Analysis', [['Analyse & design all', () => app.runAnalysis(), 'F5'], '-', ['Seismic parameters…', () => seismicDialog(app)]]],
       ['Design Result', [
         ['Results tables', () => app.setView('results')], ['Beam detail (selected beam)', () => app.detailSelected()], ['Calculation report', () => app.openReport()],
       ]],
@@ -110,6 +111,7 @@
       'floor',
       '-',
       ['cmd', 'settings', 'Code', 'Design code & materials', () => settingsDialog(app)],
+      ['cmd', 'quake', 'Seismic', 'Seismic analysis – EC8 / MS EN 1998 or ASCE 7', () => seismicDialog(app)],
       ['cmd', 'fx', 'Formulas', 'Edit design formulas manually (special cases)', () => formulaDialog(app)],
       ['run', 'run', 'Analyse & Design', 'Run analysis and design (F5)', () => app.runAnalysis()],
       ['cmd', 'report', 'Report', 'Printable calculation report', () => app.openReport()],
@@ -433,7 +435,7 @@
     const inp = (k, step = 'any') => `<input data-k="${k}" type="number" step="${step}" value="${s[k]}">`;
     const body = `<div class="form">
       <div class="sub">Design code & materials</div>
-      <label>Design code</label><select data-k="code"><option value="BS8110" ${s.code === 'BS8110' ? 'selected' : ''}>BS 8110-1:1997</option><option value="EC2" ${s.code === 'EC2' ? 'selected' : ''}>Eurocode 2 (EN 1992-1-1)</option></select>
+      <label>Design code</label><select data-k="code"><option value="BS8110" ${s.code === 'BS8110' ? 'selected' : ''}>BS 8110-1:1997</option><option value="EC2" ${s.code === 'EC2' ? 'selected' : ''}>Eurocode 2 (EN 1992-1-1)</option><option value="ACI318" ${s.code === 'ACI318' ? 'selected' : ''}>ACI 318-19</option></select>
       <label>Concrete grade</label><select data-k="grade">${M.GRADES.map((g) => `<option ${g.name === s.grade ? 'selected' : ''}>${g.name}</option>`).join('')}</select>
       <label>Main bar yield fy (N/mm²)</label>${inp('fy')}
       <label>Link yield fyv (N/mm²)</label>${inp('fyv')}
@@ -441,6 +443,11 @@
       <label>Link diameter (mm)</label>${inp('linkDia')}
       <label>Max aggregate size (mm)</label>${inp('aggSize')}
       <label>Concrete modulus Ec (kN/mm²)</label>${inp('Ec')}
+      <div class="sub" id="analysis">Analysis</div>
+      <label>Analysis method</label><select data-k="analysisMethod"><option value="frame" ${s.analysisMethod === 'frame' ? 'selected' : ''}>3D space frame (beams + columns, pattern loads)</option><option value="2d" ${s.analysisMethod !== 'frame' ? 'selected' : ''}>Continuous beams + column load take-down</option></select>
+      <label>Column base fixity</label><select data-k="baseFixity"><option value="fixed" ${s.baseFixity !== 'pinned' ? 'selected' : ''}>Fixed</option><option value="pinned" ${s.baseFixity === 'pinned' ? 'selected' : ''}>Pinned</option></select>
+      <label>Beam torsional stiffness factor</label>${inp('beamTorsion')}
+      <label>EC2 αcc (column check)</label>${inp('ec2AlphaCC')}
       <div class="sub" id="defaults">Loads</div>
       <label>Concrete density (kN/m³)</label>${inp('concreteDensity')}
       <label>Brick wall load (kN/m² of height)</label>${inp('wallLoad')}
@@ -459,13 +466,56 @@
       app.changed();
       toast('Settings updated – re-run analysis (F5)');
     }, true]], { width: 620 });
-    if (focus) setTimeout(() => $('#' + focus, m.el).scrollIntoView(), 0);
+    if (focus) setTimeout(() => { const t = $('#' + focus, m.el); if (t) t.scrollIntoView(); }, 0);
+  }
+
+  /** Seismic parameters (EC8 / MS EN 1998-1 or ASCE 7-22). Needs the 3D frame analysis. */
+  function seismicDialog(app) {
+    const s = app.project.settings, z = s.seismic;
+    const num = (k, step = 'any', ph = '') => `<input data-z="${k}" type="number" step="${step}" value="${z[k] === '' || z[k] === undefined ? '' : z[k]}" placeholder="${ph}">`;
+    const sel = (k, opts) => `<select data-z="${k}">${opts.map(([v, t]) => `<option value="${v}" ${String(z[k]) === String(v) ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
+    const body = `<div class="form">
+      <div class="sub">General</div>
+      <label>Include seismic actions</label>${sel('enabled', [['false', 'No'], ['true', 'Yes']])}
+      <label>Code</label>${sel('code', [['EC8', 'EN 1998-1 / MS EN 1998-1 (EC8)'], ['ASCE7', 'ASCE 7-22']])}
+      <label>Method</label>${sel('method', [['RSA', 'Response spectrum (modal, CQC)'], ['ELF', 'Equivalent lateral force only']])}
+      <label>Accidental eccentricity (× plan dimension)</label>${num('eccentricity')}
+      <label>Cracked stiffness – beams / columns</label><div style="display:flex;gap:6px">${num('crackedBeam')}${num('crackedColumn')}</div>
+      <div class="sub">Eurocode 8</div>
+      <label>Reference PGA a<sub>gR</sub> (g)</label>${num('agR')}
+      <label>Importance factor γ<sub>I</sub></label>${num('gammaI')}
+      <label>Spectrum type</label>${sel('spectrumType', [[1, 'Type 1 (Ms > 5.5)'], [2, 'Type 2 (Ms ≤ 5.5)']])}
+      <label>Ground type</label>${sel('ground', ['A', 'B', 'C', 'D', 'E'].map((g) => [g, g]))}
+      <label>Behaviour factor q</label>${num('q')}
+      <label>Lower bound β</label>${num('beta')}
+      <label>Override S / T<sub>B</sub> / T<sub>C</sub> / T<sub>D</sub> (blank = recommended)</label><div style="display:flex;gap:6px">${num('S', 'any', 'S')}${num('TB', 'any', 'TB')}${num('TC', 'any', 'TC')}${num('TD', 'any', 'TD')}</div>
+      <label>ψ<sub>2</sub> (seismic combination) / ψ<sub>E</sub> (mass)</label><div style="display:flex;gap:6px">${num('psi2')}${num('psiE')}</div>
+      <label>Drift: ν / limit d<sub>r</sub>ν/h</label><div style="display:flex;gap:6px">${num('nu')}${num('driftLimit')}</div>
+      <div class="sub">ASCE 7</div>
+      <label>S<sub>DS</sub> / S<sub>D1</sub> / S<sub>1</sub> (g)</label><div style="display:flex;gap:6px">${num('SDS')}${num('SD1')}${num('S1')}</div>
+      <label>T<sub>L</sub> (s) / C<sub>t</sub></label><div style="display:flex;gap:6px">${num('TL')}${num('Ct')}</div>
+      <label>R / I<sub>e</sub> / C<sub>d</sub> / ρ</label><div style="display:flex;gap:6px">${num('R')}${num('Ie')}${num('Cd')}${num('rho')}</div>
+      <label>Live load in seismic mass (fraction) / drift limit Δ/h</label><div style="display:flex;gap:6px">${num('liveMass')}${num('asceDriftLimit')}</div>
+    </div>
+    <p style="color:#93a0b4;margin-bottom:0">Seismic actions need the 3D space-frame analysis; it is switched on automatically. Floors act as rigid diaphragms. For Malaysia (MS EN 1998-1:2015 NA) enter a<sub>gR</sub> from the national hazard map and the NA spectrum values.</p>`;
+    modal('Seismic analysis', body, [['Cancel', null], ['Apply', (el) => {
+      app.checkpoint();
+      el.querySelectorAll('[data-z]').forEach((i) => {
+        const k = i.dataset.z;
+        if (k === 'enabled') z[k] = i.value === 'true';
+        else if (i.tagName === 'SELECT') z[k] = k === 'spectrumType' ? +i.value : i.value;
+        else z[k] = i.value === '' && ['S', 'TB', 'TC', 'TD'].includes(k) ? '' : +i.value;
+      });
+      if (z.enabled) s.analysisMethod = 'frame';
+      app.changed();
+      toast('Seismic settings updated – re-run analysis (F5)');
+    }, true]], { width: 660 });
   }
 
   /** Formula editor: view and override the formulas used in analysis and design. */
   function formulaDialog(app) {
     const F = SQ.formula, p = app.project, st = p.settings;
-    const code = st.code === 'EC2' ? 'EC2' : 'BS8110';
+    const code = F.codeKey(st.code);
     const saved = (st.formulas && st.formulas[code]) || {};
     const list = F.CATALOG.filter((f) => !f.codes || f.codes.includes(code));
     let lastGroup = '';
@@ -480,7 +530,7 @@
           <div class="fx-vars">Code default: <code>${esc(F.defaultFor(f.key, code))}</code></div></td>
         <td style="width:60px"><button class="btn fx-reset" title="Reset to the code default">Reset</button></td></tr>`;
     }).join('');
-    const body = `<p style="margin-top:0;color:#93a0b4">Formulas for <b>${code === 'EC2' ? 'Eurocode 2' : 'BS 8110'}</b>. Change a formula for a special case; the report lists every formula used and marks the changed ones.
+    const body = `<p style="margin-top:0;color:#93a0b4">Formulas for <b>${code === 'EC2' ? 'Eurocode 2' : code === 'ACI318' ? 'ACI 318-19' : 'BS 8110'}</b>. Change a formula for a special case; the report lists every formula used and marks the changed ones.
       Allowed: + − × / ^, brackets, numbers and the functions ${Object.keys(F.FUNCS).join(', ')}. Use * for multiply (e.g. <code>1.4*Gk + 1.6*Qk</code>).</p>
       <p class="pill warn" style="display:inline-block">Custom formulas are your responsibility. Check them against the code before use.</p>
       <table class="fx-table">${rows}</table>`;
@@ -597,5 +647,5 @@
       <p style="color:#e7a33e">Results are for preliminary design and learning. All output must be checked by a qualified structural engineer.</p></div>`, [['Close', null, true]]);
   }
 
-  SQ.ui = { buildMenus, buildToolbar, syncToolbar, renderExplorer, renderProps, modal, confirmBox, toast, gridDialog, floorsDialog, settingsDialog, formulaDialog, copyFloorDialog, dxfDialog, helpDialog, aboutDialog, esc };
+  SQ.ui = { buildMenus, buildToolbar, syncToolbar, renderExplorer, renderProps, modal, confirmBox, toast, gridDialog, floorsDialog, settingsDialog, seismicDialog, formulaDialog, copyFloorDialog, dxfDialog, helpDialog, aboutDialog, esc };
 })(typeof window !== 'undefined' ? window : globalThis);

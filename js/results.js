@@ -9,7 +9,7 @@
   const f0 = (x) => (x === undefined || x === null || !isFinite(x) ? '–' : Math.round(x).toString());
   const pill = (ok, txt) => `<span class="pill ${ok ? 'ok' : 'bad'}">${txt || (ok ? 'OK' : 'FAIL')}</span>`;
 
-  function codeName(code) { return code === 'EC2' ? 'EN 1992-1-1 (Eurocode 2)' : 'BS 8110-1:1997'; }
+  function codeName(code) { return code === 'EC2' ? 'EN 1992-1-1 (Eurocode 2)' : code === 'ACI318' ? 'ACI 318-19 (SI)' : 'BS 8110-1:1997'; }
 
   function beamRows(project, an, floor, clickable) {
     const rows = [];
@@ -55,12 +55,14 @@
         <div class="card"><div class="v" style="color:#6fe08a">${s.ok}</div><div class="l">Pass</div></div>
         <div class="card"><div class="v" style="color:${s.fail ? '#ff8f88' : '#6fe08a'}">${s.fail}</div><div class="l">Fail / error</div></div>
         <div class="card"><div class="v">${esc(p.settings.grade)}</div><div class="l">${codeName(an.code)}</div></div>
-        <div class="card"><div class="v">${esc(an.factors.ulsText)}</div><div class="l">ULS combination (pattern loaded)${an.customFormulas.length ? ` · ${an.customFormulas.length} custom formula(s)` : ''}</div></div>
+        <div class="card"><div class="v">${esc(an.factors.ulsText)}</div><div class="l">${an.frame ? `3D frame · ${an.frame.combos.length} combinations` : 'ULS combination (pattern loaded)'}${an.customFormulas.length ? ` · ${an.customFormulas.length} custom formula(s)` : ''}</div></div>
       </div>
       <div><button class="btn" id="btn-report">Open printable report</button></div>`;
     if (an.errors.length || an.warnings.length) {
       h += `<h3>Messages</h3><ul class="msgs">${an.errors.map((m) => `<li class="err">${esc(m)}</li>`).join('')}${an.warnings.map((m) => `<li class="warn">${esc(m)}</li>`).join('')}</ul>`;
     }
+    if (an.frame) h += `<h3>3D frame analysis</h3>${frameBlock(an)}`;
+    if (an.seismic) h += `<h3>Seismic analysis – ${an.seismic.code === 'EC8' ? 'EN 1998-1 (EC8)' : 'ASCE 7-22'}</h3>${seismicBlock(an)}`;
     for (const f of floors) {
       h += `<h3>${esc(f.name)} – beams (${esc(f.beamPrefix)}), level ${(+f.level).toFixed(2)} m</h3>
       <table class="rt"><tr><th>Beam</th><th>Size</th><th>Span</th><th>L (m)</th><th>M left kNm</th><th>M span kNm</th><th>M right kNm</th><th>V max kN</th><th>Top bars</th><th>Bottom bars</th><th>Links</th><th>Status</th></tr>
@@ -72,17 +74,75 @@
       }
       const cols = M.onFloor(p.columns, f.id).sort((a, b) => a.mark - b.mark);
       if (cols.length) {
-        h += `<table class="rt"><tr><th>Column (below ${esc(f.name)})</th><th>Location</th><th>Size</th><th>Height (m)</th><th>Dead load Gk (kN)</th><th>Live load Qk (kN)</th><th>N ULS kN</th><th>As req mm²</th><th>Main bars</th><th>Links</th><th>Status</th></tr>
-        ${cols.map((c) => { const d = an.design.columns[c.id]; if (!d) return ''; return `<tr><td>${M.label(p, c)}</td><td>${M.gridRef(p, c)}</td><td>${c.b}x${c.h}</td><td class="num">${d.height.toFixed(2)}</td><td class="num">${f1(d.G)}</td><td class="num">${f1(d.Q)}</td><td class="num">${f1(d.N)}</td><td class="num">${f0(Math.max(d.Areq, d.Amin))}</td><td>${d.bars.text}</td><td>${d.links}</td><td>${pill(d.ok)}${d.notes.map((n) => `<div class="msgs">${esc(n)}</div>`).join('')}</td></tr>`; }).join('')}</table>`;
+        const bx = cols.some((c) => an.design.columns[c.id] && an.design.columns[c.id].method === 'biaxial');
+        h += `<table class="rt"><tr><th>Column (below ${esc(f.name)})</th><th>Location</th><th>Size</th><th>Height (m)</th><th>Dead load Gk (kN)</th><th>Live load Qk (kN)</th><th>N ULS kN</th>${bx ? '<th>M<sub>x</sub> max kNm</th><th>M<sub>y</sub> max kNm</th><th>Utilisation (N+M<sub>x</sub>+M<sub>y</sub>)</th><th>Governing combination</th>' : ''}<th>As req mm²</th><th>Main bars</th><th>Links</th><th>Status</th></tr>
+        ${cols.map((c) => { const d = an.design.columns[c.id]; if (!d) return ''; return `<tr><td>${M.label(p, c)}</td><td>${M.gridRef(p, c)}</td><td>${c.b}x${c.h}</td><td class="num">${d.height.toFixed(2)}</td><td class="num">${f1(d.G)}</td><td class="num">${f1(d.Q)}</td><td class="num">${f1(d.N)}</td>${bx ? (d.method === 'biaxial' ? columnRowsBiaxial(d) : '<td></td><td></td><td></td><td></td>') : ''}<td class="num">${f0(Math.max(d.Areq, d.Amin))}</td><td>${d.bars.text}</td><td>${d.links}</td><td>${pill(d.ok)}${d.notes.map((n) => `<div class="msgs">${esc(n)}</div>`).join('')}</td></tr>`; }).join('')}</table>`;
       }
     }
+    const fm = an.foundations.some((f) => f.method === 'frame');
     h += `<h3>Foundation reactions &amp; pad footing sizes (allowable bearing ${p.settings.bearing} kPa)</h3>
-      <table class="rt"><tr><th>Column</th><th>Location</th><th>Dead load Gk (kN)</th><th>Live load Qk (kN)</th><th>Service kN</th><th>ULS kN</th><th>Area req m²</th><th>Pad size</th></tr>
-      ${an.foundations.map((f) => `<tr><td>${esc(f.label)}</td><td>${M.gridRef(p, f)}</td><td class="num">${f1(f.G)}</td><td class="num">${f1(f.Q)}</td><td class="num">${f1(f.service)}</td><td class="num">${f1(f.ult)}</td><td class="num">${f.area.toFixed(2)}</td><td>${f.side.toFixed(1)} × ${f.side.toFixed(1)} m</td></tr>`).join('')}</table>
+      <table class="rt"><tr><th>Column</th><th>Location</th><th>Dead load Gk (kN)</th><th>Live load Qk (kN)</th><th>Service kN</th><th>ULS kN</th>${fm ? '<th>M<sub>x</sub> / M<sub>y</sub> ULS kNm</th><th>H<sub>x</sub> / H<sub>y</sub> ULS kN</th>' : ''}<th>Area req m²</th><th>Pad size</th></tr>
+      ${an.foundations.map((f) => `<tr><td>${esc(f.label)}</td><td>${M.gridRef(p, f)}</td><td class="num">${f1(f.G)}</td><td class="num">${f1(f.Q)}</td><td class="num">${f1(f.service)}</td><td class="num">${f1(f.ult)}</td>${fm ? `<td class="num">${f1(f.Mx)} / ${f1(f.My)}</td><td class="num">${f1(f.Hx)} / ${f1(f.Hy)}</td>` : ''}<td class="num">${f.area.toFixed(2)}</td><td>${f.side.toFixed(1)} × ${f.side.toFixed(1)} m</td></tr>`).join('')}</table>
       <p style="color:#93a0b4">Results are for preliminary design. All output must be checked and certified by a qualified structural engineer.</p></div>`;
     el.innerHTML = h;
     el.querySelectorAll('[data-beam]').forEach((n) => (n.onclick = () => app.showBeamDetail(n.dataset.beam)));
     el.querySelector('#btn-report').onclick = () => openReport(app);
+  }
+
+
+  // ---------------------------------------------------------- 3D frame & seismic blocks (screen + report)
+  const cls = (print) => (print ? '' : ' class="rt"');
+  function frameBlock(an, print) {
+    const fr = an.frame;
+    if (!fr) return '';
+    const types = {};
+    for (const c of fr.combos) types[c.type] = (types[c.type] || 0) + 1;
+    const err = (a, b) => (Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(a)) ? 'balanced' : `difference ${f1(a - b)} kN`);
+    return `<table${cls(print)}><tr><th>Model</th><td>3D space frame, 6 DOF per node: ${fr.nodes} nodes, ${fr.members} members (beams split at column and beam junctions). Sparse skyline LDLᵀ solver.</td></tr>
+      <tr><th>Applied vs reactions</th><td>Dead Gk ${f1(fr.applied.G)} kN → reactions ${f1(fr.reactions.G)} kN (${err(fr.applied.G, fr.reactions.G)}); live Qk ${f1(fr.applied.Q)} kN → ${f1(fr.reactions.Q)} kN (${err(fr.applied.Q, fr.reactions.Q)})</td></tr>
+      <tr><th>Combinations</th><td>${Object.entries(types).map(([t, n]) => `${n} × ${esc(t)}`).join(', ')} – beams and columns are designed for the envelope of all ultimate and seismic combinations; deflections use the service combination.</td></tr>
+      <tr><th>Combination list</th><td style="font-size:11px">${fr.combos.map((c) => esc(c.name)).join('<br>')}</td></tr></table>`;
+  }
+
+  function spectrumSVG(curve, print) {
+    if (!curve || !curve.length) return '';
+    const W = 360, H = 150, ml = 36, mb = 22, Tm = curve[curve.length - 1][0], Sm = Math.max(...curve.map((c) => c[1])) * 1.1 || 1;
+    const X = (t) => ml + ((W - ml - 8) * t) / Tm, Y = (v) => H - mb - ((H - mb - 8) * v) / Sm;
+    const ink = print ? '#222' : '#c9d3e0', line = print ? '#1f5fbf' : '#2bd4c0';
+    const ticks = [0, 1, 2, 3, 4].filter((t) => t <= Tm);
+    return `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" style="background:${print ? '#fff' : '#0d1219'}">
+      <path d="M${ml} 8V${H - mb}H${W - 8}" stroke="${ink}" fill="none"/>
+      ${ticks.map((t) => `<text x="${X(t)}" y="${H - 6}" font-size="9" fill="${ink}" text-anchor="middle">${t}</text>`).join('')}
+      <text x="${ml + 6}" y="14" font-size="9" fill="${ink}">S<tspan font-size="7" dy="2">d</tspan><tspan dy="-2"> (g)</tspan></text>
+      <text x="${W - 10}" y="${H - mb - 4}" font-size="9" fill="${ink}" text-anchor="end">T (s)</text>
+      <text x="${ml - 3}" y="${Y(Sm / 1.1) + 3}" font-size="9" fill="${ink}" text-anchor="end">${(Sm / 1.1).toFixed(2)}</text>
+      <polyline fill="none" stroke="${line}" stroke-width="1.8" points="${curve.map(([t, v]) => `${X(t).toFixed(1)},${Y(v).toFixed(1)}`).join(' ')}"/></svg>`;
+  }
+
+  function seismicBlock(an, print) {
+    const S = an.seismic;
+    if (!S) return '';
+    const dirs = Object.keys(S.lateral);
+    const pct = (x) => (100 * x).toFixed(1);
+    let h = `<p>${esc(S.spectrum.description)} · method: <b>${S.method === 'RSA' ? 'response spectrum (CQC), ' + S.nModes + ' modes' : 'equivalent lateral force'}</b> · seismic mass ${f1(S.totalMass)} t (weight ${f0(S.totalWeight)} kN)</p>
+      <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start">${spectrumSVG(S.curve, print)}
+      <table${cls(print)} style="width:auto"><tr><th>Spectrum parameter</th><th>Value</th></tr>${Object.entries(S.spectrum.params || {}).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="num">${typeof v === 'number' ? +v.toFixed(4) : esc(String(v))}</td></tr>`).join('')}</table></div>`;
+    if (S.modal && S.modal.length) {
+      h += `<h4>Modal analysis (cracked stiffness, rigid diaphragms)</h4><table${cls(print)}><tr><th>Mode</th><th>T (s)</th><th>f (Hz)</th><th>U<sub>X</sub> %</th><th>U<sub>Y</sub> %</th><th>ΣU<sub>X</sub> %</th><th>ΣU<sub>Y</sub> %</th></tr>
+        ${S.modal.map((m) => `<tr><td>${m.mode}</td><td class="num">${m.T.toFixed(3)}</td><td class="num">${m.f.toFixed(3)}</td><td class="num">${pct(m.UX)}</td><td class="num">${pct(m.UY)}</td><td class="num">${pct(m.sumUX)}</td><td class="num">${pct(m.sumUY)}</td></tr>`).join('')}</table>`;
+    }
+    h += `<h4>Base shear</h4><table${cls(print)}><tr><th>Direction</th><th>T used (s)</th><th>S<sub>d</sub>(T) / C<sub>s</sub></th><th>Lateral force / ELF V (kN)</th><th>RSA V (kN)</th><th>Scale</th><th>Design V (kN)</th><th>V / W</th></tr>
+      ${dirs.map((d) => { const L = S.lateral[d], R = S.rsa[d]; const V = R ? R.baseShear : L.baseShear; return `<tr><td>${d}</td><td class="num">${L.T.toFixed(3)}</td><td class="num">${L.coefficient.toFixed(4)}</td><td class="num">${f1(L.baseShear)}</td><td class="num">${R ? f1(R.baseShear / R.scale) : '–'}</td><td class="num">${R ? R.scale.toFixed(3) : '–'}</td><td class="num"><b>${f1(V)}</b></td><td class="num">${pct(V / S.totalWeight)} %</td></tr>`; }).join('')}</table>`;
+    h += `<h4>Storey forces (lateral force distribution)</h4><table${cls(print)}><tr><th>Level z (m)</th><th>Storey h (m)</th><th>Mass (t)</th>${dirs.map((d) => `<th>F<sub>${d}</sub> (kN)</th>`).join('')}</tr>
+      ${S.lateral[dirs[0]].storeys.map((st, i) => `<tr><td class="num">${st.z.toFixed(2)}</td><td class="num">${st.h.toFixed(2)}</td><td class="num">${f1(st.mass)}</td>${dirs.map((d) => `<td class="num">${f1(S.lateral[d].storeys[i].F)}</td>`).join('')}</tr>`).join('')}</table>`;
+    h += `<h4>Inter-storey drift and P-Δ (θ) – amplification ${+S.amplification.toFixed(3)}, limit ${S.limit}</h4><table${cls(print)}><tr><th>Direction</th><th>Storey (m)</th><th>h (m)</th><th>Drift (mm)</th><th>Drift ratio</th><th>Limit</th><th>θ</th><th>Status</th></tr>
+      ${dirs.flatMap((d) => S.drift[d].map((r) => { const dr = d === 'X' ? r.driftX : r.driftY, ra = d === 'X' ? r.ratioX : r.ratioY; const thOk = r.theta <= 0.1; return `<tr><td>${d}</td><td>${r.zBottom.toFixed(2)} → ${r.zTop.toFixed(2)}</td><td class="num">${r.height.toFixed(2)}</td><td class="num">${(dr * 1000).toFixed(2)}</td><td class="num">${ra.toFixed(5)}</td><td class="num">${r.limit}</td><td class="num">${r.theta.toFixed(3)}</td><td>${print ? (r.ok && thOk ? 'OK' : r.ok ? 'θ > 0.1 – P-Δ' : 'FAIL') : pill(r.ok, r.ok && !thOk ? 'θ > 0.1' : undefined)}</td></tr>`; })).join('')}</table>`;
+    if (S.notes && S.notes.length) h += `<p class="${print ? 'meta' : ''}" style="color:#93a0b4">${S.notes.map(esc).join(' · ')}</p>`;
+    return h;
+  }
+
+  function columnRowsBiaxial(d) {
+    return `<td class="num">${f1(d.MxMax)}</td><td class="num">${f1(d.MyMax)}</td><td class="num">${isFinite(d.utilization) ? d.utilization.toFixed(2) : '–'}</td><td style="font-size:11px">${esc(d.governing.combo || '')}${d.governing.end ? ` (${esc(d.governing.end)})` : ''}<br>N ${f1(d.governing.N)}, M<sub>x</sub> ${f1(d.governing.Mx)}, M<sub>y</sub> ${f1(d.governing.My)}</td>`;
   }
 
   // ---------------------------------------------------------- beam detail SVG
@@ -208,14 +268,17 @@
     let h = `<div class="detail">${beamDetailSVG(p, beam, res, des)}
       <h4 style="margin:12px 0 6px">Beam sections (cut marks shown on the elevation)</h4>
       <div class="row">${sectionsRow(p, beam, des, res)}</div>`;
+    if (res.method === 'frame') h += `<p style="color:#93a0b4;margin:8px 0 0">Moments and shears: 3D frame envelope of ${(app.analysis.frame || { combos: [] }).combos.length} combinations (${res.frameInfo.segments} frame segment(s)). Max torsion ${f1(res.frameInfo.Tmax)} kNm, axial ${f1(res.frameInfo.Ncompression)} kN compression / ${f1(res.frameInfo.Ntension)} kN tension. Loads table below shows the characteristic loads; the diagram envelope is from the frame.</p>`;
     h += `${spanCalcTable(des, app.analysis.code)}
       <h4 style="margin:12px 0 4px">Loads on this beam – dead load (Gk) and live load (Qk)</h4>${loadTable(res, app.analysis.factors)}</div>`;
     return h;
   }
 
   function spanCalcTable(des, code) {
-    const kp = `K' = ${+SQ.formula.calc('Klimit', {}).toFixed(3)}`;
-    return `<table class="rt" style="margin-top:10px"><tr><th>Span</th><th>Position</th><th>M kNm</th><th>K (${kp})</th><th>z mm</th><th>As req mm²</th><th>Bars (As prov)</th><th>V kN</th><th>f<sub>v</sub> N/mm²</th><th>f<sub>vc</sub> N/mm²</th><th>Links</th><th>L/d (allow)</th></tr>
+    const s0 = des.spans[0], aci = s0 && s0.defl.basis === 'L/h';
+    const kp = aci ? `K<sub>TC</sub> = ${s0.bot.Kp.toFixed(3)}` : `K' = ${+SQ.formula.calc('Klimit', {}).toFixed(3)}`;
+    const dl = aci ? 'L/h' : 'L/d';
+    return `<table class="rt" style="margin-top:10px"><tr><th>Span</th><th>Position</th><th>M kNm</th><th>K (${kp})</th><th>z mm</th><th>As req mm²</th><th>Bars (As prov)</th><th>V kN</th><th>f<sub>v</sub> N/mm²</th><th>f<sub>vc</sub> N/mm²</th><th>Links</th><th>${dl} (allow)</th></tr>
       ${des.spans.map((s) => [['Left support', s.topL, s.shearL], ['Midspan', s.bot, null], ['Right support', s.topR, s.shearR]].map(([pos, f, sh], k) => `<tr>${k === 0 ? `<td rowspan="3">${s.index}<br>d = ${Math.round(des.d)}</td>` : ''}<td>${pos}</td><td class="num">${f1(f.M)}</td><td class="num">${f.K.toFixed(3)}</td><td class="num">${f0(f.z)}</td><td class="num">${f0(f.req)}</td><td>${f.bars.text} (${f0(f.bars.area)})</td><td class="num">${sh ? f1(sh.V) : ''}</td><td class="num">${sh ? sh.fv.toFixed(2) : ''}</td><td class="num">${sh ? sh.fvc.toFixed(2) : ''}</td><td>${sh ? sh.links.text : ''}</td>${k === 0 ? `<td rowspan="3" class="num">${f1(s.defl.ratio)}<br>(${f1(s.defl.allow)})</td>` : ''}</tr>`).join('')).join('')}</table>`;
   }
 
@@ -258,7 +321,7 @@
   function formulaTable(project) {
     const F = SQ.formula;
     F.use(project);
-    const code = project.settings.code === 'EC2' ? 'EC2' : 'BS8110';
+    const code = F.codeKey(project.settings.code);
     const rows = F.CATALOG.filter((f) => !f.codes || f.codes.includes(code)).map((f) => {
       const custom = F.isCustom(f.key);
       return `<tr><td>${esc(f.group)}</td><td>${esc(f.label)}${f.unit ? ` (${esc(f.unit)})` : ''}</td><td><code>${esc(F.exprFor(f.key))}</code>${custom ? ` <span class="bad">USER-MODIFIED</span><br><small>Code default: <code>${esc(F.defaultFor(f.key, code))}</code></small>` : ''}</td></tr>`;
@@ -280,7 +343,8 @@
       <tr><th>Load combinations</th><td>Ultimate, loaded span: <b>${esc(an.factors.ulsText)}</b><br>Ultimate, unloaded span (pattern loading): <b>${esc(an.factors.minText)}</b><br>Service: <b>${esc(an.factors.slsText)}</b><br>Gk = dead (permanent) load, Qk = live (imposed) load</td></tr>
       <tr><th>Brick wall load</th><td>${st.wallLoad} kN/m² of wall height</td></tr>
       <tr><th>Slab load distribution</th><td>45° yield-line (two-way, l<sub>y</sub>/l<sub>x</sub> ≤ 2) or to long edges (one-way)</td></tr>
-      <tr><th>Soil bearing</th><td>${st.bearing} kPa allowable</td></tr></table>
+      <tr><th>Soil bearing</th><td>${st.bearing} kPa allowable</td></tr>
+      <tr><th>Analysis</th><td>${an.frame ? `3D space frame (${st.baseFixity === 'pinned' ? 'pinned' : 'fixed'} column bases, beam torsion factor ${st.beamTorsion})` : 'Continuous beams with pattern loading; column load take-down'}${an.seismic ? `; seismic to ${an.seismic.code === 'EC8' ? 'EN 1998-1' : 'ASCE 7-22'}` : ''}</td></tr></table>
       <h3>Formulas used in this calculation</h3>
       ${an.customFormulas.length ? `<p class="bad">${an.customFormulas.length} formula(s) were changed by the user from the code default. Check them.</p>` : '<p class="meta">All formulas are the code defaults.</p>'}
       ${formulaTable(p)}
@@ -289,6 +353,8 @@
       ${floors.map((f) => `<tr><td>${esc(f.name)}</td><td>${esc(f.beamPrefix)}</td><td>${(+f.level).toFixed(2)}</td><td>${M.onFloor(p.beams, f.id).length}</td><td>${M.onFloor(p.columns, f.id).length}</td><td>${M.onFloor(p.slabs, f.id).length}</td></tr>`).join('')}</table>`;
     if (an.errors.length || an.warnings.length) body += `<h2>Messages</h2><ul>${[...an.errors, ...an.warnings].map((m) => `<li>${esc(m)}</li>`).join('')}</ul>`;
     let sec = 3;
+    if (an.frame) body += `<h2>${sec++}. 3D frame analysis</h2>${frameBlock(an, true)}`;
+    if (an.seismic) body += `<h2>${sec++}. Seismic analysis – ${an.seismic.code === 'EC8' ? 'EN 1998-1 (EC8)' : 'ASCE 7-22'}</h2>${seismicBlock(an, true)}`;
     for (const f of floors) {
       const beams = M.onFloor(p.beams, f.id).sort((a, b) => a.mark - b.mark);
       if (!beams.length) continue;
@@ -311,14 +377,15 @@
       if (!d) continue;
       body += `<tr><td>${M.label(p, s)}</td><td>${s.thk}</td><td>${(d.lx / 1000).toFixed(2)}×${(d.ly / 1000).toFixed(2)}</td><td>${d.twoWay ? '2-way' : '1-way'}</td><td>${d.nG.toFixed(2)}</td><td>${d.nQ.toFixed(2)}</td><td>${d.n.toFixed(2)}</td><td>${d.ax.toFixed(3)}/${d.ay.toFixed(3)}</td><td>${d.msx.toFixed(1)}/${d.msy.toFixed(1)}</td><td>${f0(d.short.req)}/${f0(d.long.req)}</td><td>${d.short.bars.text} / ${d.long.bars.text}</td><td>${d.defl.ratio.toFixed(1)} (${d.defl.allow.toFixed(1)})</td><td>${d.ok ? 'OK' : 'FAIL'}</td></tr>`;
     }
-    body += `</table><h2>${sec++}. Column design (axial, braced)</h2><table><tr><th>Floor</th><th>Column</th><th>Location</th><th>Size</th><th>H m</th><th>Dead load Gk (kN)</th><th>Live load Qk (kN)</th><th>N ULS kN</th><th>As req</th><th>Bars</th><th>Links</th><th>Slenderness</th><th></th></tr>`;
+    const bxR = Object.values(an.design.columns).some((d) => d.method === 'biaxial');
+    body += `</table><h2>${sec++}. Column design (${bxR ? 'N + biaxial bending, strain compatibility' : 'axial, braced'})</h2><table><tr><th>Floor</th><th>Column</th><th>Location</th><th>Size</th><th>H m</th><th>Dead load Gk (kN)</th><th>Live load Qk (kN)</th><th>N ULS kN</th>${bxR ? '<th>M<sub>x</sub> max</th><th>M<sub>y</sub> max</th><th>Util.</th><th>Governing</th>' : ''}<th>As req</th><th>Bars</th><th>Links</th><th>Slenderness</th><th></th></tr>`;
     for (const f of floors) for (const c of M.onFloor(p.columns, f.id).sort((a, b) => a.mark - b.mark)) {
       const d = an.design.columns[c.id];
       if (!d) continue;
-      body += `<tr><td>${esc(f.name)}</td><td>${M.label(p, c)}</td><td>${M.gridRef(p, c)}</td><td>${c.b}x${c.h}</td><td>${d.height.toFixed(2)}</td><td>${f1(d.G)}</td><td>${f1(d.Q)}</td><td>${f1(d.N)}</td><td>${f0(Math.max(d.Areq, d.Amin))}</td><td>${d.bars.text}</td><td>${d.links}</td><td>${d.slenderness.toFixed(1)} / ${d.slenderLimit}</td><td>${d.ok ? 'OK' : 'FAIL'}</td></tr>`;
+      body += `<tr><td>${esc(f.name)}</td><td>${M.label(p, c)}</td><td>${M.gridRef(p, c)}</td><td>${c.b}x${c.h}</td><td>${d.height.toFixed(2)}</td><td>${f1(d.G)}</td><td>${f1(d.Q)}</td><td>${f1(d.N)}</td>${bxR ? (d.method === 'biaxial' ? columnRowsBiaxial(d) : '<td></td><td></td><td></td><td></td>') : ''}<td>${f0(Math.max(d.Areq, d.Amin))}</td><td>${d.bars.text}</td><td>${d.links}</td><td>${d.slenderness.toFixed(1)} / ${d.slenderLimit}</td><td>${d.ok ? 'OK' : 'FAIL'}</td></tr>`;
     }
-    body += `</table><h2>${sec++}. Foundation reactions</h2><table><tr><th>Column</th><th>Location</th><th>Dead load Gk (kN)</th><th>Live load Qk (kN)</th><th>Service kN</th><th>ULS kN</th><th>Pad footing</th></tr>
-      ${an.foundations.map((f) => `<tr><td>${esc(f.label)}</td><td>${M.gridRef(p, f)}</td><td>${f1(f.G)}</td><td>${f1(f.Q)}</td><td>${f1(f.service)}</td><td>${f1(f.ult)}</td><td>${f.side.toFixed(1)} × ${f.side.toFixed(1)} m</td></tr>`).join('')}</table>
+    body += `</table><h2>${sec++}. Foundation reactions</h2><table><tr><th>Column</th><th>Location</th><th>Dead load Gk (kN)</th><th>Live load Qk (kN)</th><th>Service kN</th><th>ULS kN</th>${an.frame ? '<th>M<sub>x</sub>/M<sub>y</sub> kNm</th><th>H<sub>x</sub>/H<sub>y</sub> kN</th>' : ''}<th>Pad footing</th></tr>
+      ${an.foundations.map((f) => `<tr><td>${esc(f.label)}</td><td>${M.gridRef(p, f)}</td><td>${f1(f.G)}</td><td>${f1(f.Q)}</td><td>${f1(f.service)}</td><td>${f1(f.ult)}</td>${an.frame ? `<td>${f1(f.Mx)} / ${f1(f.My)}</td><td>${f1(f.Hx)} / ${f1(f.Hy)}</td>` : ''}<td>${f.side.toFixed(1)} × ${f.side.toFixed(1)} m</td></tr>`).join('')}</table>
       <p class="meta">This report is produced for preliminary design. All results must be verified by a qualified structural engineer before construction.</p>`;
     let w = null;
     try { w = window.open('', '_blank'); } catch (e) { w = null; }

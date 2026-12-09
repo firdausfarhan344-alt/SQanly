@@ -120,36 +120,36 @@
       def: { BS8110: 'live', EC2: 'live' } },
     // combinations (must be linear in Gk and Qk)
     { key: 'ulsMax', group: 'Load combinations', label: 'Ultimate load, loaded span', unit: '', linear: true,
-      vars: [V('Gk', 'dead load'), V('Qk', 'live load')], def: { BS8110: '1.4*Gk + 1.6*Qk', EC2: '1.35*Gk + 1.5*Qk' } },
+      vars: [V('Gk', 'dead load'), V('Qk', 'live load')], def: { BS8110: '1.4*Gk + 1.6*Qk', EC2: '1.35*Gk + 1.5*Qk', ACI318: '1.2*Gk + 1.6*Qk' } },
     { key: 'ulsMin', group: 'Load combinations', label: 'Ultimate load, unloaded span (pattern loading)', unit: '', linear: true,
-      vars: [V('Gk', 'dead load'), V('Qk', 'live load')], def: { BS8110: '1.0*Gk', EC2: '1.0*Gk' } },
+      vars: [V('Gk', 'dead load'), V('Qk', 'live load')], def: { BS8110: '1.0*Gk', EC2: '1.0*Gk', ACI318: '1.2*Gk' } },
     { key: 'sls', group: 'Load combinations', label: 'Service load (deflection, foundation)', unit: '', linear: true,
       vars: [V('Gk', 'dead load'), V('Qk', 'live load')], def: { BS8110: 'Gk + Qk', EC2: 'Gk + Qk' } },
     // flexure
-    { key: 'Klimit', group: 'Bending', label: "K' limit for singly reinforced section", unit: '',
+    { key: 'Klimit', group: 'Bending', label: "K' limit for singly reinforced section", unit: '', codes: ['BS8110', 'EC2'],
       vars: [], def: { BS8110: '0.156', EC2: '0.167' } },
-    { key: 'leverArm', group: 'Bending', label: 'Lever arm z', unit: 'mm',
+    { key: 'leverArm', group: 'Bending', label: 'Lever arm z', unit: 'mm', codes: ['BS8110', 'EC2'],
       vars: [V('d', 'effective depth', 'mm'), V('K', 'M/(b·d²·fcu) [BS] or M/(b·d²·fck) [EC2]')],
       def: { BS8110: 'min(0.95*d, d*(0.5 + sqrt(0.25 - K/0.9)))', EC2: 'min(0.95*d, d/2*(1 + sqrt(1 - 3.53*K)))' } },
-    { key: 'tensionSteel', group: 'Bending', label: 'Tension steel As required', unit: 'mm²',
+    { key: 'tensionSteel', group: 'Bending', label: 'Tension steel As required', unit: 'mm²', codes: ['BS8110', 'EC2'],
       vars: [V('M', 'design moment', 'N·mm'), V('fy', 'bar yield strength', 'N/mm²'), V('z', 'lever arm', 'mm')],
       def: { BS8110: 'M / (0.95*fy*z)', EC2: 'M / (0.87*fy*z)' } },
     // shear
-    { key: 'fvc', group: 'Shear', label: 'Concrete shear stress fvc', unit: 'N/mm²',
+    { key: 'fvc', group: 'Shear', label: 'Concrete shear stress fvc', unit: 'N/mm²', codes: ['BS8110', 'EC2'],
       vars: [V('p', '100·As/(b·d)'), V('d', 'effective depth', 'mm'), V('fcu', 'cube strength', 'N/mm²'), V('k', '1+√(200/d) ≤ 2 (EC2)'), V('rho', 'As/(b·d) ≤ 0.02 (EC2)'), V('fck', 'cylinder strength', 'N/mm²')],
       def: { BS8110: '0.79 * cbrt(min(max(p, 0.15), 3)) * pow(max(1, 400/d), 0.25) / 1.25 * cbrt(min(fcu, 40)/25)', EC2: 'max(0.12*k*cbrt(100*rho*fck), 0.035*pow(k, 1.5)*sqrt(fck))' } },
     { key: 'fvmax', group: 'Shear', label: 'Maximum shear stress fv,max', unit: 'N/mm²', codes: ['BS8110'],
       vars: [V('fcu', 'cube strength', 'N/mm²')], def: { BS8110: 'min(0.8*sqrt(fcu), 5)' } },
-    { key: 'linksMin', group: 'Shear', label: 'Minimum links Asv/sv', unit: 'mm²/mm',
+    { key: 'linksMin', group: 'Shear', label: 'Minimum links Asv/sv', unit: 'mm²/mm', codes: ['BS8110', 'EC2'],
       vars: [V('b', 'beam width', 'mm'), V('fyv', 'link yield strength', 'N/mm²'), V('fck', 'cylinder strength', 'N/mm²')],
       def: { BS8110: '0.4*b / (0.95*fyv)', EC2: '0.08*sqrt(fck)*b / fyv' } },
-    { key: 'linksDesign', group: 'Shear', label: 'Design links Asv/sv', unit: 'mm²/mm',
+    { key: 'linksDesign', group: 'Shear', label: 'Design links Asv/sv', unit: 'mm²/mm', codes: ['BS8110', 'EC2'],
       vars: [V('b', 'beam width', 'mm'), V('fv', 'shear stress V/(b·d)', 'N/mm²'), V('fvc', 'concrete shear stress', 'N/mm²'), V('fyv', 'link yield strength', 'N/mm²'), V('V', 'shear force', 'N'), V('z', 'lever arm 0.9d', 'mm'), V('cot', 'cot θ (EC2)')],
       def: { BS8110: 'b*(fv - fvc) / (0.95*fyv)', EC2: 'V / (z*0.87*fyv*cot)' } },
     // members
     { key: 'columnSteel', group: 'Columns & footings', label: 'Column steel Asc required (axial)', unit: 'mm²',
       vars: [V('N', 'ultimate axial load', 'N'), V('Ac', 'gross area b·h', 'mm²'), V('fcu', 'cube strength', 'N/mm²'), V('fck', 'cylinder strength', 'N/mm²'), V('fy', 'bar yield strength', 'N/mm²')],
-      def: { BS8110: '(N - 0.4*fcu*Ac) / (0.75*fy - 0.4*fcu)', EC2: '(N/0.9 - 0.567*fck*Ac) / (0.87*fy - 0.567*fck)' } },
+      def: { BS8110: '(N - 0.4*fcu*Ac) / (0.75*fy - 0.4*fcu)', EC2: '(N/0.9 - 0.567*fck*Ac) / (0.87*fy - 0.567*fck)', ACI318: '(N/(0.80*0.65) - 0.85*fck*Ac) / (fy - 0.85*fck)' } },
     { key: 'footingArea', group: 'Columns & footings', label: 'Pad footing area required', unit: 'm²',
       vars: [V('P', 'service load on footing', 'kN'), V('q', 'allowable bearing pressure', 'kPa')],
       def: { BS8110: '1.1 * P / q', EC2: '1.1 * P / q' } },
@@ -158,11 +158,12 @@
 
   // ------------------------------------------------------------------ active set
   let active = { code: 'BS8110', overrides: {} };
+  const codeKey = (c) => (c === 'EC2' || c === 'ACI318' ? c : 'BS8110');
   const cache = new Map();
 
   function use(project) {
     const st = project.settings;
-    const code = st.code === 'EC2' ? 'EC2' : 'BS8110';
+    const code = codeKey(st.code);
     active = { code, overrides: (st.formulas && st.formulas[code]) || {} };
   }
   const defaultFor = (key, code) => { const f = BY_KEY[key]; return f.def[code] || f.def.BS8110; };
@@ -239,6 +240,6 @@
     try { return compile(expr).fn(vars); } catch (e) { return NaN; }
   }
 
-  SQ.formula = { compile, CATALOG, BY_KEY, use, calc, exprFor, defaultFor, isCustom, explain, factors, validate, preview, SAMPLE, FUNCS };
+  SQ.formula = { codeKey, compile, CATALOG, BY_KEY, use, calc, exprFor, defaultFor, isCustom, explain, factors, validate, preview, SAMPLE, FUNCS };
   if (typeof module !== 'undefined' && module.exports) module.exports = SQ;
 })(typeof window !== 'undefined' ? window : globalThis);

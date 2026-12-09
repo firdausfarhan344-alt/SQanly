@@ -392,22 +392,11 @@
     for (let i = 0; i < N; i++) for (let r = 0; r < nr; r++) vSLS[i] += (fac.slsG ?? 1) * G[r].v[i] + (fac.slsQ ?? 1) * Q[r].v[i];
 
     // per-region design values
-    for (let r = 0; r < nr; r++) {
-      const reg = regions[r];
-      reg.length = reg.x1 - reg.x0;
-      let msag = 0, xsag = (reg.x0 + reg.x1) / 2, mhL = 0, mhR = 0, vL = 0, vR = 0, dmax = 0;
-      for (let k = 0; k < nst; k++) {
-        const x = stX[k];
-        if (x < reg.x0 - 1e-9 || x > reg.x1 + 1e-9) continue;
-        const inside = k % 2 === 0 ? x < reg.x1 - 1e-9 : x > reg.x0 + 1e-9; // station belongs to this region
-        if (!inside) continue;
-        if (Mmax[k] > msag) { msag = Mmax[k]; xsag = x; }
-        const nearL = x - reg.x0 <= reg.length * 0.2, nearR = reg.x1 - x <= reg.length * 0.2;
-        if (nearL) { mhL = Math.min(mhL, Mmin[k]); vL = Math.max(vL, Math.abs(Vmax[k]), Math.abs(Vmin[k])); }
-        if (nearR) { mhR = Math.min(mhR, Mmin[k]); vR = Math.max(vR, Math.abs(Vmax[k]), Math.abs(Vmin[k])); }
-      }
+    regionDesignValues(regions, { x: stX, Mmax, Mmin, Vmax, Vmin });
+    for (const reg of regions) {
+      let dmax = 0;
       for (let i = 0; i < N; i++) if (xs[i] >= reg.x0 - 1e-9 && xs[i] <= reg.x1 + 1e-9) dmax = Math.max(dmax, Math.abs(vSLS[i]));
-      Object.assign(reg, { Msag: msag, xSag: xsag, MhogL: mhL, MhogR: mhR, VL: vL, VR: vR, deflection: dmax * 1000 });
+      reg.deflection = dmax * 1000;
     }
 
     return {
@@ -416,6 +405,30 @@
       nodes: Array.from(xs), deflection: Array.from(vSLS, (v) => v * 1000),
       RG, RQ, Rult: Rmax,
     };
+  }
+
+  /**
+   * Design values per region (span or cantilever) from station envelopes.
+   * Stations come in pairs: index 2e is the left end of interval e, 2e+1 its right end (m, kNm, kN; sagging +).
+   */
+  function regionDesignValues(regions, st) {
+    const nst = st.x.length;
+    for (const reg of regions) {
+      reg.length = reg.x1 - reg.x0;
+      let msag = 0, xsag = (reg.x0 + reg.x1) / 2, mhL = 0, mhR = 0, vL = 0, vR = 0;
+      for (let k = 0; k < nst; k++) {
+        const x = st.x[k];
+        if (x < reg.x0 - 1e-9 || x > reg.x1 + 1e-9) continue;
+        const inside = k % 2 === 0 ? x < reg.x1 - 1e-9 : x > reg.x0 + 1e-9; // station belongs to this region
+        if (!inside) continue;
+        if (st.Mmax[k] > msag) { msag = st.Mmax[k]; xsag = x; }
+        const nearL = x - reg.x0 <= reg.length * 0.2, nearR = reg.x1 - x <= reg.length * 0.2;
+        if (nearL) { mhL = Math.min(mhL, st.Mmin[k]); vL = Math.max(vL, Math.abs(st.Vmax[k]), Math.abs(st.Vmin[k])); }
+        if (nearR) { mhR = Math.min(mhR, st.Mmin[k]); vR = Math.max(vR, Math.abs(st.Vmax[k]), Math.abs(st.Vmin[k])); }
+      }
+      Object.assign(reg, { Msag: msag, xSag: xsag, MhogL: mhL, MhogR: mhR, VL: vL, VR: vR });
+    }
+    return regions;
   }
 
   // ---------------------------------------------------------------- project analysis
@@ -558,6 +571,6 @@
     return { x: b.p1.x + ((b.p2.x - b.p1.x) * s) / L, y: b.p1.y + ((b.p2.y - b.p1.y) * s) / L };
   }
 
-  SQ.analysis = { FACTORS, slabInfo, slabEdges, solveBeam, analyseProject, findSupports, pointAlong };
+  SQ.analysis = { FACTORS, slabInfo, slabEdges, solveBeam, analyseProject, findSupports, pointAlong, regionDesignValues };
   if (typeof module !== 'undefined' && module.exports) module.exports = SQ;
 })(typeof window !== 'undefined' ? window : globalThis);
