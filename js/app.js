@@ -12,6 +12,7 @@
     analysis: null, stale: false, snapOn: true, spaceDown: false, undo: [], redo: [],
 
     init() {
+      this.downloadsCapability(); // ask the page viewer early (claude.ai only), so a save never waits on it
       let p = null;
       try { const raw = localStorage.getItem(STORE) || localStorage.getItem(OLD_STORE); if (raw) p = M.normalise(JSON.parse(raw)); } catch (e) { p = null; }
       this.project = p || M.sampleProject();
@@ -250,6 +251,25 @@
         UI.toast(`Saved to ${r.path}`);
         return true;
       }
+      // claude.ai page viewer: downloads go through its "downloads" capability (DXF is delivered inside a .zip)
+      const cap = await this.downloadsCapability();
+      if (cap) {
+        const isDxf = /\.dxf$/i.test(name);
+        const fname = isDxf ? name.replace(/\.dxf$/i, '.zip') : name;
+        const data = isDxf ? SQ.dxf.zipFiles([{ name, text }]) : text;
+        try {
+          await cap.save({ filename: fname, data });
+          UI.toast(isDxf ? `Saved ${fname} – unzip it to get ${name} for AutoCAD` : `Saved ${fname}`);
+          this.status(isDxf ? `Saved ${fname} (contains ${name})` : `Saved ${fname}`);
+          return true;
+        } catch (e) {
+          const code = e && e.code;
+          if (code === 'declined') return false;
+          if (code === 'rate_limited') { UI.toast('A save is already waiting for your answer – try again in a moment'); return false; }
+          UI.modal('Could not save the file', `<p>The page viewer refused the download (${UI.esc(code || (e && e.message) || 'unknown')}).</p><p>Use the STAnly desktop app (STAnly.exe), or open this page in a browser on a computer.</p>`);
+          return false;
+        }
+      }
       let framed = false;
       try { framed = window.self !== window.top; } catch (e) { framed = true; }
       if (window.showSaveFilePicker && !framed) {
@@ -276,6 +296,13 @@
       setTimeout(() => URL.revokeObjectURL(a.href), 60000);
       UI.toast(framed ? `${name}: if no download appears, the page viewer is blocking downloads – use the STAnly desktop app or open the page in its own browser tab.` : `${name} sent to your Downloads folder`);
       return true;
+    },
+    /** The claude.ai viewer's downloads capability, or null (desktop app, normal browser, or not offered). */
+    downloadsCapability() {
+      if (!window.claude || typeof window.claude.use !== 'function') return Promise.resolve(null);
+      if (!this._dlCap) this._dlCap = window.claude.use('downloads').catch(() => null);
+      // never wait long: if the viewer has not answered in 4 s, fall back to a normal download
+      return Promise.race([this._dlCap, new Promise((r) => setTimeout(() => r(null), 4000))]);
     },
     saveFile() {
       return this.download(`${this.project.name.replace(/[^\w-]+/g, '_') || 'project'}.sta.json`, JSON.stringify(this.project, null, 1), 'application/json', 'project');
