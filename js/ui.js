@@ -609,8 +609,7 @@
       if (!floors.length) { toast('Choose at least one floor'); return false; }
       const txt = SQ.dxf.exportDXF(p, an, { floors, design: hasRes && $('#dxf-design', el).checked, schedule: hasRes && $('#dxf-sched', el).checked, details: hasRes && $('#dxf-det', el).checked });
       const fname = `${p.name.replace(/[^\w-]+/g, '_') || 'project'}${floors.length === 1 ? '_' + M.floorById(p, floors[0]).beamPrefix : ''}.dxf`;
-      app.download(fname, txt, 'application/dxf');
-      toast(`Exported ${fname}`);
+      app.download(fname, txt, 'application/dxf', 'dxf');
     }, true]], { width: 600 });
     $('#dxf-all', m.el).onclick = () => m.el.querySelectorAll('.dxf-floor').forEach((i) => (i.checked = true));
   }

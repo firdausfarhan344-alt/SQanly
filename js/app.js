@@ -235,7 +235,37 @@
       this.changed();
       this.plan.fit();
     },
-    download(name, text, type) {
+    /**
+     * Save text to a file the user chooses. Desktop app: a real Save As dialog (choose any folder).
+     * Browser: the Save As picker where supported, otherwise a normal browser download.
+     * Resolves true when the file was written.
+     */
+    async download(name, text, type, kind) {
+      const nat = window.stanlyDesktop;
+      if (nat) {
+        const r = await nat.saveFile(name, text, kind || 'any');
+        if (r.canceled) return false;
+        if (r.error) { UI.modal('Could not save the file', `<p>${UI.esc(r.error)}</p><p>Choose another folder, or close the file if it is open in another program (e.g. AutoCAD).</p>`); return false; }
+        this.status(`Saved ${r.path}`);
+        UI.toast(`Saved to ${r.path}`);
+        return true;
+      }
+      let framed = false;
+      try { framed = window.self !== window.top; } catch (e) { framed = true; }
+      if (window.showSaveFilePicker && !framed) {
+        try {
+          const ext = name.slice(name.lastIndexOf('.'));
+          const h = await window.showSaveFilePicker({ suggestedName: name, types: [{ description: kind === 'dxf' ? 'AutoCAD drawing (DXF)' : 'STAnly project', accept: { [type || 'application/octet-stream']: [ext] } }] });
+          const w = await h.createWritable();
+          await w.write(text);
+          await w.close();
+          UI.toast(`Saved ${h.name}`);
+          return true;
+        } catch (e) {
+          if (e && e.name === 'AbortError') return false; // user cancelled
+          // picker not allowed here: fall back to a download
+        }
+      }
       const blob = new Blob([text], { type: type || 'application/octet-stream' });
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
@@ -243,29 +273,38 @@
       document.body.appendChild(a);
       a.click();
       a.remove();
-      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+      UI.toast(framed ? `${name}: if no download appears, the page viewer is blocking downloads – use the STAnly desktop app or open the page in its own browser tab.` : `${name} sent to your Downloads folder`);
+      return true;
     },
     saveFile() {
-      this.download(`${this.project.name.replace(/[^\w-]+/g, '_') || 'project'}.sta.json`, JSON.stringify(this.project, null, 1), 'application/json');
+      return this.download(`${this.project.name.replace(/[^\w-]+/g, '_') || 'project'}.sta.json`, JSON.stringify(this.project, null, 1), 'application/json', 'project');
     },
-    openFile() {
+    loadProjectText(name, txt) {
+      try {
+        const p = M.normalise(JSON.parse(txt));
+        this.checkpoint();
+        this.project = p;
+        this.floorId = M.floorsSorted(p)[0].id;
+        this.analysis = null; this.stale = false; this.selection = [];
+        this.changed();
+        this.plan.fit();
+        UI.toast(`Opened ${name}`);
+      } catch (e) { UI.modal('Cannot open file', `<p>${UI.esc(e.message)}</p>`); }
+    },
+    async openFile() {
+      const nat = window.stanlyDesktop;
+      if (nat) {
+        const r = await nat.openFile();
+        if (r.error) UI.modal('Cannot open file', `<p>${UI.esc(r.error)}</p>`);
+        else if (!r.canceled) this.loadProjectText(r.name, r.text);
+        return;
+      }
       const inp = document.createElement('input');
       inp.type = 'file'; inp.accept = '.json,.sta,.sqa';
       inp.onchange = () => {
         const f = inp.files[0];
-        if (!f) return;
-        f.text().then((txt) => {
-          try {
-            const p = M.normalise(JSON.parse(txt));
-            this.checkpoint();
-            this.project = p;
-            this.floorId = M.floorsSorted(p)[0].id;
-            this.analysis = null; this.stale = false; this.selection = [];
-            this.changed();
-            this.plan.fit();
-            UI.toast(`Opened ${f.name}`);
-          } catch (e) { UI.modal('Cannot open file', `<p>${UI.esc(e.message)}</p>`); }
-        });
+        if (f) f.text().then((txt) => this.loadProjectText(f.name, txt));
       };
       inp.click();
     },
