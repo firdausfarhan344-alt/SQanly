@@ -337,9 +337,12 @@
   function toast(msg) {
     let t = $('.toast');
     if (!t) { t = document.createElement('div'); t.className = 'toast'; document.body.appendChild(t); }
-    t.textContent = msg; t.style.opacity = 1;
+    t.textContent = msg; t.style.opacity = 1; t.style.visibility = 'visible';
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => (t.style.opacity = 0), 2600);
+    toastTimer = setTimeout(() => {
+      t.style.opacity = 0;
+      toastTimer = setTimeout(() => (t.style.visibility = 'hidden'), 350); // gone once faded: never an invisible box over the page
+    }, Math.min(8000, 2600 + msg.length * 25));
   }
 
   function gridDialog(app) {
@@ -607,7 +610,14 @@
     const m = modal('Export to AutoCAD (DXF)', body, [['Cancel', null], ['Export DXF', (el) => {
       const floors = [...el.querySelectorAll('.dxf-floor:checked')].map((i) => i.value);
       if (!floors.length) { toast('Choose at least one floor'); return false; }
-      const txt = SQ.dxf.exportDXF(p, an, { floors, design: hasRes && $('#dxf-design', el).checked, schedule: hasRes && $('#dxf-sched', el).checked, details: hasRes && $('#dxf-det', el).checked });
+      let txt;
+      try {
+        txt = SQ.dxf.exportDXF(p, an, { floors, design: hasRes && $('#dxf-design', el).checked, schedule: hasRes && $('#dxf-sched', el).checked, details: hasRes && $('#dxf-det', el).checked });
+      } catch (e) {
+        console.error(e);
+        modal('DXF export failed', `<p>${esc(e.message)}</p><p>Try again without beam details or schedules, or re-run Analyse &amp; Design (F5).</p>`);
+        return;
+      }
       const fname = `${p.name.replace(/[^\w-]+/g, '_') || 'project'}${floors.length === 1 ? '_' + M.floorById(p, floors[0]).beamPrefix : ''}.dxf`;
       app.download(fname, txt, 'application/dxf', 'dxf');
     }, true]], { width: 600 });

@@ -242,6 +242,15 @@
      * Resolves true when the file was written.
      */
     async download(name, text, type, kind) {
+      try {
+        return await this.saveText(name, text, type, kind);
+      } catch (e) {
+        console.error(e);
+        UI.modal('Could not save the file', `<p>${UI.esc((e && e.message) || String(e))}</p>`);
+        return false;
+      }
+    },
+    async saveText(name, text, type, kind) {
       const nat = window.stanlyDesktop;
       if (nat) {
         const r = await nat.saveFile(name, text, kind || 'any');

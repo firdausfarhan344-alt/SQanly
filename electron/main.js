@@ -1,5 +1,5 @@
 // STAnly desktop shell (Electron): opens the app in its own window.
-const { app, BrowserWindow, Menu, shell, dialog, ipcMain } = require('electron');
+const { app, BrowserWindow, Menu, shell, dialog, ipcMain, screen } = require('electron');
 const path = require('path');
 const fs = require('fs');
 
@@ -61,11 +61,14 @@ ipcMain.handle('stanly:open-file', async (e) => {
 ipcMain.handle('stanly:show-in-folder', (e, p) => { if (savedPaths.has(p)) shell.showItemInFolder(p); });
 
 function createWindow() {
+  // fit the screen (laptops and Windows display scaling make 1440×900 larger than the screen, hiding buttons off its edges)
+  const area = screen.getPrimaryDisplay().workAreaSize;
   const win = new BrowserWindow({
-    width: 1440,
-    height: 900,
-    minWidth: 1000,
-    minHeight: 640,
+    width: Math.min(1440, area.width),
+    height: Math.min(900, area.height),
+    minWidth: Math.min(900, area.width),
+    minHeight: Math.min(560, area.height),
+    show: false,
     title: 'STAnly – Structural Analysis & RC Design',
     backgroundColor: '#1b212b',
     icon: path.join(__dirname, '..', 'assets', process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
@@ -77,6 +80,7 @@ function createWindow() {
     const ext = path.extname(item.getFilename()).slice(1).toLowerCase();
     item.setSaveDialogOptions({ defaultPath: path.join(lastFolder(ext === 'dxf' ? 'dxf' : 'project'), item.getFilename()) });
   });
+  win.once('ready-to-show', () => { if (area.width < 1500 || area.height < 950) win.maximize(); win.show(); });
   win.loadFile(path.join(__dirname, '..', 'index.html'));
   // Report opens in a new app window; external links open in the default browser.
   win.webContents.setWindowOpenHandler(({ url }) => {

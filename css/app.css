@@ -152,7 +152,7 @@ table.rt td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .help kbd { background: #11161d; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; font-size: 11px; }
 .help h4 { margin: 14px 0 4px; color: #bfe9e3; }
 
-.toast { position: fixed; top: 110px; left: 50%; transform: translateX(-50%); background: #24323f; border: 1px solid var(--accent); color: #fff; padding: 8px 16px; border-radius: 6px; z-index: 200; box-shadow: 0 8px 24px rgba(0,0,0,.5); transition: opacity .3s; }
+.toast { position: fixed; bottom: 40px; left: 50%; transform: translateX(-50%); max-width: min(720px, 90vw); overflow-wrap: anywhere; pointer-events: none; /* never block clicks, visible or not */ background: #24323f; border: 1px solid var(--accent); color: #fff; padding: 8px 16px; border-radius: 6px; z-index: 200; box-shadow: 0 8px 24px rgba(0,0,0,.5); transition: opacity .3s; }
 
 /* beam detail */
 .detail svg { background: #0d1219; border: 1px solid var(--line); border-radius: 6px; }
