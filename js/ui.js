@@ -57,7 +57,7 @@
       ['Design Result', [
         ['Results tables', () => app.setView('results')], ['Beam detail (selected beam)', () => app.detailSelected()], ['Calculation report', () => app.openReport()],
       ]],
-      ['Help', [['Quick guide', () => helpDialog()], ['About STAnly', () => aboutDialog()]]],
+      ['Help', [['Quick guide', () => helpDialog()], ['Diagnostics (save & export test)…', () => diagnosticsDialog(app)], ['About STAnly', () => aboutDialog()]]],
     ];
     const bar = $('#menubar');
     bar.innerHTML = '';
@@ -618,7 +618,7 @@
         modal('DXF export failed', `<p>${esc(e.message)}</p><p>Try again without beam details or schedules, or re-run Analyse &amp; Design (F5).</p>`);
         return;
       }
-      const fname = `${p.name.replace(/[^\w-]+/g, '_') || 'project'}${floors.length === 1 ? '_' + M.floorById(p, floors[0]).beamPrefix : ''}.dxf`;
+      const fname = `${String(p.name || '').replace(/[^\w-]+/g, '_') || 'project'}${floors.length === 1 ? '_' + M.floorById(p, floors[0]).beamPrefix : ''}.dxf`;
       app.download(fname, txt, 'application/dxf', 'dxf');
     }, true]], { width: 600 });
     $('#dxf-all', m.el).onclick = () => m.el.querySelectorAll('.dxf-floor').forEach((i) => (i.checked = true));
@@ -650,11 +650,34 @@
     </div>`, [['Close', null, true]], { width: 680 });
   }
 
+  /** Help → Diagnostics: what this copy is, where it saves, any errors, and a one-click save test. */
+  function diagnosticsDialog(app) {
+    const desk = typeof window.stanlyDesktop === 'object' && window.stanlyDesktop;
+    let framed = false;
+    try { framed = window.self !== window.top; } catch (e) { framed = true; }
+    const where = desk ? 'Desktop app (STAnly.exe) – saves through the Windows Save As window'
+      : framed ? 'Inside a page viewer (e.g. claude.ai) – saves through the viewer\'s download prompt'
+      : 'Web browser – saves through the browser';
+    const errs = SQ.errors || [];
+    const body = `<table class="rt" style="width:100%">
+      <tr><th style="width:34%">STAnly version</th><td><b>v${esc(SQ.VERSION || '?')}</b> (title bar shows ${esc(($('.ver') || {}).textContent || '')})</td></tr>
+      <tr><th>Running as</th><td>${esc(where)}</td></tr>
+      <tr><th>Window</th><td>${innerWidth} × ${innerHeight} px, display scale ${Math.round(devicePixelRatio * 100)} %</td></tr>
+      <tr><th>Browser engine</th><td style="font-size:11px">${esc(navigator.userAgent)}</td></tr>
+      <tr><th>Errors this session</th><td>${errs.length ? errs.map((e) => `<div style="margin-bottom:6px"><b>${esc(e.time)}</b> ${esc(e.where)}: ${esc(e.msg)}<pre style="font-size:10px;white-space:pre-wrap;margin:2px 0;color:#93a0b4">${esc(e.stack)}</pre></div>`).join('') : 'none'}</td></tr>
+      <tr><th>Last save result</th><td id="diag-result">${esc(app.lastSave || 'no save tried yet')}</td></tr></table>
+      <p style="color:#93a0b4">“Test save” writes a small text file. “Test DXF” exports the current floor straight away, without the export window. If a test shows an error, send a screenshot of this window.</p>`;
+    const m = modal('Diagnostics', body, [
+      ['Test save', () => { app.download('STAnly-save-test.txt', `STAnly v${SQ.VERSION} save test ${new Date().toString()}\r\n`, 'text/plain', 'any').then(() => { const r = $('#diag-result', m.el); if (r) r.textContent = app.lastSave || ''; }); return false; }],
+      ['Test DXF', () => { const txt = SQ.dxf.exportDXF(app.project, app.analysis, { floors: [app.floorId] }); app.download(`${(app.project.name || 'project').replace(/[^\w-]+/g, '_')}_test.dxf`, txt, 'application/dxf', 'dxf').then(() => { const r = $('#diag-result', m.el); if (r) r.textContent = app.lastSave || ''; }); return false; }],
+      ['Close', null, true]], { width: 760 });
+  }
+
   function aboutDialog() {
     modal('About STAnly', `<div class="help"><p><b>STAnly</b> – a lightweight reinforced concrete building analysis and design tool that runs in your browser.</p>
       <p>Grid-based floor modelling, slab load distribution, continuous beam analysis with pattern loading, column load take-down, and member design to BS 8110 or Eurocode 2.</p>
       <p style="color:#e7a33e">Results are for preliminary design and learning. All output must be checked by a qualified structural engineer.</p></div>`, [['Close', null, true]]);
   }
 
-  SQ.ui = { buildMenus, buildToolbar, syncToolbar, renderExplorer, renderProps, modal, confirmBox, toast, gridDialog, floorsDialog, settingsDialog, seismicDialog, formulaDialog, copyFloorDialog, dxfDialog, helpDialog, aboutDialog, esc };
+  SQ.ui = { buildMenus, buildToolbar, syncToolbar, renderExplorer, renderProps, modal, confirmBox, toast, gridDialog, floorsDialog, settingsDialog, seismicDialog, formulaDialog, copyFloorDialog, dxfDialog, helpDialog, diagnosticsDialog, aboutDialog, esc };
 })(typeof window !== 'undefined' ? window : globalThis);

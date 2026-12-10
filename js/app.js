@@ -6,6 +6,25 @@
   const STORE = 'stanly.project.v1';
   const OLD_STORE = 'sqanly.project.v1'; // before the rename to STAnly
   const $ = (s) => document.querySelector(s);
+  SQ.VERSION = '0.4.0';
+
+  // ---- every error is shown on screen (Help → Diagnostics lists them), so a button can never fail silently
+  SQ.errors = [];
+  function reportError(err, where) {
+    const msg = (err && (err.message || err.reason && err.reason.message)) || String(err);
+    const stack = (err && err.stack) || '';
+    SQ.errors.push({ time: new Date().toLocaleTimeString(), where, msg, stack: stack.split('\n').slice(0, 4).join('\n') });
+    if (SQ.errors.length > 30) SQ.errors.shift();
+    try {
+      if (!document.querySelector('.modal-back.err-modal')) {
+        const m = UI.modal('Something went wrong', `<p>${UI.esc(msg)}</p><p style="color:#93a0b4">Where: ${UI.esc(where)}. Help → Diagnostics lists all errors – please send a screenshot of it.</p>`, [['Diagnostics', () => { setTimeout(() => UI.diagnosticsDialog(App), 0); }], ['Close', null, true]]);
+        m.el.classList.add('err-modal');
+      }
+    } catch (e) { /* UI not ready */ }
+  }
+  root.addEventListener('error', (e) => reportError(e.error || e.message, 'page'));
+  root.addEventListener('unhandledrejection', (e) => reportError(e.reason, 'async'));
+  SQ.reportError = reportError;
 
   const App = {
     project: null, floorId: null, selection: [], tool: 'select', view: 'plan',
@@ -242,11 +261,14 @@
      * Resolves true when the file was written.
      */
     async download(name, text, type, kind) {
+      this.lastSave = `${new Date().toLocaleTimeString()}: saving ${name}…`;
       try {
-        return await this.saveText(name, text, type, kind);
+        const ok = await this.saveText(name, text, type, kind);
+        if (!ok && this.lastSave.endsWith('…')) this.lastSave = `${new Date().toLocaleTimeString()}: ${name} – cancelled`;
+        return ok;
       } catch (e) {
-        console.error(e);
-        UI.modal('Could not save the file', `<p>${UI.esc((e && e.message) || String(e))}</p>`);
+        this.lastSave = `${new Date().toLocaleTimeString()}: ${name} – ERROR ${(e && e.message) || e}`;
+        SQ.reportError(e, `saving ${name}`);
         return false;
       }
     },
@@ -255,8 +277,9 @@
       if (nat) {
         const r = await nat.saveFile(name, text, kind || 'any');
         if (r.canceled) return false;
-        if (r.error) { UI.modal('Could not save the file', `<p>${UI.esc(r.error)}</p><p>Choose another folder, or close the file if it is open in another program (e.g. AutoCAD).</p>`); return false; }
+        if (r.error) { this.lastSave = `${new Date().toLocaleTimeString()}: ${name} – ERROR ${r.error}`; UI.modal('Could not save the file', `<p>${UI.esc(r.error)}</p><p>Choose another folder, or close the file if it is open in another program (e.g. AutoCAD).</p>`); return false; }
         this.status(`Saved ${r.path}`);
+        this.lastSave = `${new Date().toLocaleTimeString()}: saved ${r.path}`;
         UI.toast(`Saved to ${r.path}`);
         return true;
       }
@@ -268,6 +291,7 @@
         const data = isDxf ? SQ.dxf.zipFiles([{ name, text }]) : text;
         try {
           await cap.save({ filename: fname, data });
+          this.lastSave = `${new Date().toLocaleTimeString()}: saved ${fname} through the page viewer`;
           UI.toast(isDxf ? `Saved ${fname} – unzip it to get ${name} for AutoCAD` : `Saved ${fname}`);
           this.status(isDxf ? `Saved ${fname} (contains ${name})` : `Saved ${fname}`);
           return true;
@@ -289,6 +313,7 @@
           await w.write(text);
           await w.close();
           UI.toast(`Saved ${h.name}`);
+          this.lastSave = `${new Date().toLocaleTimeString()}: saved ${h.name}`;
           return true;
         } catch (e) {
           if (e && e.name === 'AbortError') return false; // user cancelled
@@ -303,6 +328,7 @@
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+      this.lastSave = `${new Date().toLocaleTimeString()}: ${name} handed to the browser as a download${framed ? ' (a page viewer may block it)' : ''}`;
       UI.toast(framed ? `${name}: if no download appears, the page viewer is blocking downloads – use the STAnly desktop app or open the page in its own browser tab.` : `${name} sent to your Downloads folder`);
       return true;
     },
@@ -314,7 +340,7 @@
       return Promise.race([this._dlCap, new Promise((r) => setTimeout(() => r(null), 4000))]);
     },
     saveFile() {
-      return this.download(`${this.project.name.replace(/[^\w-]+/g, '_') || 'project'}.sta.json`, JSON.stringify(this.project, null, 1), 'application/json', 'project');
+      return this.download(`${String(this.project.name || '').replace(/[^\w-]+/g, '_') || 'project'}.sta.json`, JSON.stringify(this.project, null, 1), 'application/json', 'project');
     },
     loadProjectText(name, txt) {
       try {

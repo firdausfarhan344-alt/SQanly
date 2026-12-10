@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
-# Builds a portable Windows x64 build of STAnly: dist/STAnly-win-x64.zip
+# Builds a portable Windows x64 build of STAnly: dist/STAnly-v<version>-win-x64.zip
 # (unzip and run STAnly.exe – no install needed). Needs curl, unzip, zip.
 set -euo pipefail
 ELECTRON_VERSION="${ELECTRON_VERSION:-33.2.1}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DIST="$ROOT/dist"
 CACHE="$DIST/.cache"
-OUT="$DIST/STAnly-win-x64"
+VERSION="$(node -p "require('$ROOT/package.json').version")"
+NAME="STAnly-v${VERSION}-win-x64"  # versioned, so a new copy never mixes with an old folder
+OUT="$DIST/$NAME"
 ZIP="electron-v${ELECTRON_VERSION}-win32-x64.zip"
 
 mkdir -p "$CACHE"
@@ -42,10 +44,18 @@ STAnly – Structural Analysis & RC Design (portable Windows build)
 3. Optional: double-click "Create desktop shortcut.cmd" for a desktop
    icon with the STAnly logo.
 Your project autosaves; use File -> Save as file to keep a copy.
+
+UPDATING FROM AN OLDER VERSION
+- Delete the old STAnly folder first (your project is kept: it autosaves).
+- Run "Create desktop shortcut.cmd" again from THIS folder. An old desktop
+  shortcut still opens the old STAnly.exe.
+- The title bar shows the version (STAnly v${VERSION}). Help -> Diagnostics
+  shows it too, and has buttons to test saving and DXF export.
 TXT
 
 # Desktop shortcut with the STAnly logo (uses built-in Windows PowerShell); CRLF line endings
 sed 's/$/\r/' "$ROOT/scripts/create-shortcut.cmd" > "$OUT/Create desktop shortcut.cmd"
 
-(cd "$DIST" && rm -f STAnly-win-x64.zip && zip -qr -9 STAnly-win-x64.zip STAnly-win-x64)
-ls -lh "$DIST/STAnly-win-x64.zip"
+if [ -n "${SKIP_ZIP:-}" ]; then echo "built $OUT (zip skipped)"; exit 0; fi
+(cd "$DIST" && rm -f "$NAME.zip" && zip -qr -9 "$NAME.zip" "$NAME")
+ls -lh "$DIST/$NAME.zip"
