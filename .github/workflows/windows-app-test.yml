@@ -1,0 +1,32 @@
+# Builds STAnly.exe on Windows and clicks DXF export / Save with a real mouse.
+name: Windows app test
+on:
+  push:
+    branches: [claude/esteem-inspired-software-3jrzqo]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm ci
+      - name: Build STAnly.exe
+        shell: bash
+        env:
+          SKIP_ZIP: "1"
+        run: npm run build:win
+      - name: Install Playwright (drives the exe)
+        run: npm i --no-save playwright@1.49.1
+      - name: Click DXF and Save in STAnly.exe
+        run: node tests/windows/e2e.js
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stanly-windows-screenshots
+          path: dist/e2e
